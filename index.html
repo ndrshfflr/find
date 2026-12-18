@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Fund</title>
+  <meta name="description" content="Seneste artsfund fra arter.dk på et kort">
+  <meta name="theme-color" content="#f6f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161816" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Fund">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" sizes="180x180">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="vendor/markercluster/MarkerCluster.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body data-view="map">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M3 5h18M6 12h12M10 19h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="5" r="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.5 19H15a3.5 3.5 0 0 0 0-7H9a3.5 3.5 0 0 1 0-7h6.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M7 8l5-5 5 5M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="topbar-row">
+      <div class="segmented" role="tablist" aria-label="Visning">
+        <button type="button" role="tab" id="tab-map" aria-selected="true" aria-controls="map">Kort</button>
+        <button type="button" role="tab" id="tab-list" aria-selected="false" aria-controls="list">Liste</button>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="icon-btn" id="btn-filters" aria-label="Sortering og filtre">
+          <svg aria-hidden="true"><use href="#i-filter"/></svg><span class="dot-badge" hidden></span>
+        </button>
+        <button type="button" class="icon-btn" id="btn-refresh" aria-label="Opdater fund">
+          <svg aria-hidden="true"><use href="#i-refresh"/></svg>
+        </button>
+        <button type="button" class="icon-btn" id="btn-settings" aria-label="Indstillinger">
+          <svg aria-hidden="true"><use href="#i-settings"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="topbar-row sub">
+      <p id="counter" class="counter" aria-live="polite">Henter fund…</p>
+      <button type="button" class="chip" id="quick-redlisted" aria-pressed="false">Kun rødlistede</button>
+    </div>
+    <div id="banner" class="banner" role="status" hidden></div>
+  </header>
+
+  <main>
+    <div id="map" role="region" aria-label="Kort over fund"></div>
+
+    <section id="list" class="list" aria-label="Liste over fund" hidden>
+      <div class="ptr" aria-hidden="true"><span>Træk for at opdatere</span></div>
+      <div class="list-sort">
+        <label for="list-sort-select">Sortér</label>
+        <select id="list-sort-select">
+          <option value="redlist">Rødliste</option>
+          <option value="newest">Nyeste først</option>
+          <option value="nearest">Nærmeste først</option>
+        </select>
+      </div>
+      <ul id="list-items" class="list-items"></ul>
+      <p id="list-empty" class="empty" hidden>Ingen fund passer til filtrene.</p>
+    </section>
+
+    <div id="map-error" class="map-error" hidden>
+      <p id="map-error-text"></p>
+      <button type="button" class="btn primary" id="map-error-retry">Prøv igen</button>
+    </div>
+
+    <div class="map-controls">
+      <button type="button" class="fab" id="btn-locate" aria-label="Centrér på mig">
+        <svg aria-hidden="true"><use href="#i-locate"/></svg>
+      </button>
+    </div>
+
+    <div id="legend" class="legend">
+      <button type="button" class="legend-toggle" id="legend-toggle" aria-expanded="true" aria-controls="legend-body">Rødliste</button>
+      <ul id="legend-body" class="legend-body"></ul>
+    </div>
+
+    <div id="route-card" class="route-card" hidden>
+      <div class="route-card-text">
+        <strong id="route-card-title"></strong>
+        <span id="route-card-summary"></span>
+      </div>
+      <button type="button" class="btn small" id="route-card-details">Detaljer</button>
+      <button type="button" class="icon-btn" id="route-card-close" aria-label="Fjern rute">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+  </main>
+
+  <section id="sheet" class="sheet" aria-label="Detaljer om fund" aria-hidden="true">
+    <div class="sheet-grab" id="sheet-grab">
+      <button type="button" class="sheet-handle" id="sheet-handle" aria-label="Vis mere"></button>
+      <button type="button" class="icon-btn sheet-close" id="sheet-close" aria-label="Luk">
+        <svg aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </section>
+
+  <dialog id="filters" class="panel" aria-labelledby="filters-title">
+    <form method="dialog" class="panel-inner">
+      <header class="panel-head">
+        <h2 id="filters-title">Sortering og filtre</h2>
+        <button type="submit" class="btn small primary">Færdig</button>
+      </header>
+      <div class="panel-body">
+        <fieldset>
+          <legend>Sortér</legend>
+          <div class="chips" id="sort-chips" role="radiogroup"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Rødlistestatus</legend>
+          <div class="chips">
+            <button type="button" class="chip" data-preset="redlisted">Kun rødlistede</button>
+            <button type="button" class="chip" data-preset="all-redlist">Alle</button>
+          </div>
+          <div class="chips" id="redlist-chips"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Artsgruppe</legend>
+          <div class="chips" id="group-chips"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Tidsrum</legend>
+          <div class="chips" id="window-chips" role="radiogroup"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Afstand fra mig</legend>
+          <div class="chips" id="radius-chips" role="radiogroup"></div>
+          <p class="hint" id="radius-hint" hidden>Kræver adgang til din placering.</p>
+        </fieldset>
+        <button type="button" class="btn" id="filters-reset">Nulstil alle filtre</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="settings" class="panel" aria-labelledby="settings-title">
+    <form method="dialog" class="panel-inner" id="settings-form">
+      <header class="panel-head">
+        <h2 id="settings-title">Indstillinger</h2>
+        <button type="submit" class="btn small primary" value="save">Gem</button>
+      </header>
+      <div class="panel-body">
+        <fieldset>
+          <legend>Rute i appen (openrouteservice)</legend>
+          <p class="hint">Indsæt din egen gratis nøgle fra <a href="https://account.heigit.org/" target="_blank" rel="noopener">HeiGIT (openrouteservice)</a>. Den gemmes kun på denne telefon og sendes kun til ruteserveren.</p>
+          <label for="ors-key">API-nøgle</label>
+          <input id="ors-key" name="orsKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text">
+          <details>
+            <summary>Egen ruteserver</summary>
+            <label for="ors-url">Server-adresse</label>
+            <input id="ors-url" name="orsUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.heigit.org/openrouteservice">
+            <p class="hint">Til en selv-hostet openrouteservice. Lad feltet stå tomt for HeiGIT’s server.</p>
+          </details>
+        </fieldset>
+        <fieldset>
+          <legend>Luftfoto (Klimadatastyrelsen)</legend>
+          <p class="hint">Valgfrit. Indsæt en gratis API-nøgle fra <a href="https://datafordeler.dk/" target="_blank" rel="noopener">Datafordeleren</a> for at få luftfoto som kortlag. Gemmes kun på denne telefon.</p>
+          <label for="ortho-key">API-nøgle</label>
+          <input id="ortho-key" name="orthoKey" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </fieldset>
+        <fieldset>
+          <legend>Om</legend>
+          <p class="hint">Data: <a href="https://arter.dk" target="_blank" rel="noopener">arter.dk</a> (Miljøstyrelsen). Kort: © OpenStreetMap-bidragydere. Appen er et personligt værktøj og ikke tilknyttet arter.dk.</p>
+          <button type="button" class="btn" id="settings-clear">Slet alle gemte data på telefonen</button>
+        </fieldset>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <div class="lightbox-track" id="lightbox-track"></div>
+    <button type="button" class="icon-btn lightbox-close" id="lightbox-close" aria-label="Luk billede">
+      <svg aria-hidden="true"><use href="#i-close"/></svg>
+    </button>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/markercluster/leaflet.markercluster.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
