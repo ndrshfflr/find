@@ -27,7 +27,6 @@ const SHELL = [
   'vendor/leaflet/images/layers-2x.png',
   'vendor/markercluster/leaflet.markercluster.js',
   'vendor/markercluster/MarkerCluster.css',
-  'icons/icon.svg',
   'icons/icon-192.png',
   'icons/apple-touch-icon.png',
 ];
