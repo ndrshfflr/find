@@ -36,7 +36,8 @@ export class DetailsView {
   /**
    * ctx: { body, lightbox, toast(html), getPosition(), getLocationState(),
    *        getOrsKey(), getMode(), setMode(key), onDetails(find, details),
-   *        onInAppRoute(find, mode), openSettings() }
+   *        onInAppRoute(find, mode), openSettings(), isSaved(id),
+   *        toggleSaved(find, details), getStoredDetails(id) }
    */
   constructor(ctx) {
     this.ctx = ctx;
@@ -63,7 +64,11 @@ export class DetailsView {
       this.ctx.onDetails?.(find, details);
     } catch (err) {
       if (token !== this.token) return;
-      this.error = err.message || 'Kunne ikke hente detaljer.';
+      // A saved find keeps a copy of its details for offline use.
+      this.details = this.ctx.getStoredDetails(find.id);
+      this.error = this.details
+        ? 'Viser gemte detaljer – kunne ikke hente nye fra arter.dk.'
+        : err.message || 'Kunne ikke hente detaljer.';
     }
     this.#render();
   }
@@ -108,11 +113,12 @@ export class DetailsView {
         <button type="button" class="btn primary" data-act="route" aria-expanded="${this.routeOpen}">
           <svg aria-hidden="true"><use href="#i-route"/></svg>Rute
         </button>
+        ${this.#saveButtonHtml()}
         <a class="btn" href="${esc(findPageUrl(f.id))}" target="_blank" rel="noopener">
           <svg aria-hidden="true"><use href="#i-external"/></svg>arter.dk
         </a>
-        <button type="button" class="btn" data-act="copy">
-          <svg aria-hidden="true"><use href="#i-copy"/></svg>Koordinater
+        <button type="button" class="btn" data-act="copy" aria-label="Kopiér koordinater">
+          <svg aria-hidden="true"><use href="#i-copy"/></svg>Kopiér
         </button>
         <button type="button" class="btn" data-act="share">
           <svg aria-hidden="true"><use href="#i-share"/></svg>Del
@@ -125,6 +131,13 @@ export class DetailsView {
       ${this.#speciesHtml()}
       ${this.#statusHtml()}
     `;
+  }
+
+  #saveButtonHtml() {
+    const saved = this.ctx.isSaved(this.find.id);
+    return `<button type="button" class="btn save-btn" data-act="save" aria-pressed="${saved}">
+      <svg aria-hidden="true"><use href="#i-star"/></svg>${saved ? 'Gemt' : 'Gem'}
+    </button>`;
   }
 
   #photos() {
@@ -325,6 +338,10 @@ export class DetailsView {
       }
     } else if (act === 'photo') {
       this.ctx.lightbox.open(this.#photos(), Number(el.dataset.index), f.displayName);
+    } else if (act === 'save') {
+      const saved = this.ctx.toggleSaved(f, this.details);
+      el.outerHTML = this.#saveButtonHtml();
+      this.ctx.toast(saved ? 'Gemt under Gemte' : 'Fjernet fra Gemte');
     } else if (act === 'settings') {
       this.ctx.openSettings();
     } else if (act === 'retry') {

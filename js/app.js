@@ -12,6 +12,7 @@ import { DetailsView, Lightbox } from './details.js';
 import { FindList } from './list.js';
 import { fetchRoute, modeByKey, MODES, DEFAULT_ORS_URL } from './route.js';
 import { NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM } from './alerts.js';
+import { SavedFinds } from './saved.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
 const $ = (sel) => document.querySelector(sel);
@@ -31,6 +32,7 @@ const prefs = {
   mode: store.load('mode', 'foot'),
 };
 if (!SORTS.some((s) => s.key === prefs.sort)) prefs.sort = 'redlist';
+if (!['map', 'list', 'saved'].includes(prefs.view)) prefs.view = 'map';
 if (!MODES.some((m) => m.key === prefs.mode)) prefs.mode = 'foot';
 
 const settings = {
@@ -136,6 +138,11 @@ const sheet = new Sheet($('#sheet'), {
 
 const lightbox = new Lightbox($('#lightbox'));
 
+const saved = new SavedFinds((ok) => {
+  if (!ok) toast('Kunne ikke gemme på telefonen. Er lageret fuldt?');
+  update();
+});
+
 const details = new DetailsView({
   body: $('#sheet-body'),
   lightbox,
@@ -145,7 +152,13 @@ const details = new DetailsView({
   getOrsKey: () => settings.orsKey,
   getMode: () => prefs.mode,
   setMode: (m) => { prefs.mode = m; savePref('mode'); },
-  onDetails: (find, d) => { if (state.selected?.id === find.id) map.drawUncertainty(find, d); },
+  onDetails: (find, d) => {
+    if (state.selected?.id === find.id) map.drawUncertainty(find, d);
+    saved.updateDetails(find.id, d);
+  },
+  isSaved: (id) => saved.has(id),
+  toggleSaved: (f, d) => saved.toggle(f, d),
+  getStoredDetails: (id) => saved.details(id),
   onInAppRoute: (find, mode) => showInAppRoute(find, mode),
   openSettings: () => openSettings(),
 });
@@ -311,11 +324,18 @@ function update() {
   const visible = applyFilters(state.finds, effectiveFilters(), dist);
   const sorted = sortFinds(visible, prefs.sort === 'nearest' && !locator.position ? 'newest' : prefs.sort, dist);
   map.setFinds(sorted);
-  list.render(sorted);
   if (state.selected) map.select(state.selected);
 
   const total = state.finds.length;
-  $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund` : 'Henter fund…';
+  if (prefs.view === 'saved') {
+    list.render(saved.finds());
+    $('#list-empty').textContent = 'Ingen gemte fund endnu. Tryk på Gem i et fund for at gemme det her på telefonen.';
+    $('#counter').textContent = saved.count === 1 ? '1 gemt fund' : `${saved.count} gemte fund`;
+  } else {
+    list.render(sorted);
+    $('#list-empty').textContent = 'Ingen fund passer til filtrene.';
+    $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund` : 'Henter fund…';
+  }
   $('#quick-redlisted').setAttribute('aria-pressed', String(isOnlyRedListed(prefs.filters)));
   $('.dot-badge').hidden = !isFiltered(prefs.filters);
   $('#list-sort-select').value = prefs.sort;
@@ -327,14 +347,19 @@ function setView(view) {
   prefs.view = view;
   savePref('view');
   document.body.dataset.view = view;
-  $('#list').hidden = view !== 'list';
+  $('#list').hidden = view === 'map';
+  $('#list').setAttribute('aria-label', view === 'saved' ? 'Gemte fund' : 'Liste over fund');
   $('#tab-map').setAttribute('aria-selected', String(view === 'map'));
   $('#tab-list').setAttribute('aria-selected', String(view === 'list'));
+  $('#tab-saved').setAttribute('aria-selected', String(view === 'saved'));
   if (view === 'map') map.invalidate();
+  update();
+  $('#list').scrollTop = 0;
 }
 
 $('#tab-map').addEventListener('click', () => setView('map'));
 $('#tab-list').addEventListener('click', () => setView('list'));
+$('#tab-saved').addEventListener('click', () => setView('saved'));
 $('#btn-refresh').addEventListener('click', () => refresh());
 $('#map-error-retry').addEventListener('click', () => refresh());
 $('#list-sort-select').addEventListener('change', (e) => {

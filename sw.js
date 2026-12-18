@@ -18,6 +18,7 @@ const SHELL = [
   'js/list.js',
   'js/map.js',
   'js/route.js',
+  'js/saved.js',
   'js/sheet.js',
   'js/storage.js',
   'vendor/leaflet/leaflet.js',
