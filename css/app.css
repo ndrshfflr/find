@@ -561,3 +561,43 @@ legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
 .acc-circle { stroke: var(--me); fill: var(--me); }
 .route-line { stroke: var(--me); fill: none; stroke-linecap: round; stroke-linejoin: round; }
 body.has-route .leaflet-top { top: calc(var(--topbar-h) + 72px); }
+
+/* New red-listed finds near me */
+.alert-card {
+  margin: 6px 0 2px;
+  display: flex; align-items: center; gap: 4px;
+  background: var(--surface);
+  border: 2px solid var(--text);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.alert-main {
+  flex: 1; min-width: 0;
+  display: grid; gap: 2px;
+  text-align: left;
+  border: 0; background: transparent;
+  padding: 8px 4px 8px 12px;
+}
+.alert-kicker { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); }
+.alert-title { display: flex; gap: 8px; align-items: center; font-weight: 700; flex-wrap: wrap; }
+.alert-meta { font-size: 0.9rem; color: var(--muted); }
+
+.find-marker.new, .find-cluster.new { animation: pulse 1.6s ease-out infinite; }
+@keyframes pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c) 85%, transparent), 0 1px 3px rgb(0 0 0 / 0.35); }
+  100% { box-shadow: 0 0 0 16px transparent, 0 1px 3px rgb(0 0 0 / 0.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .find-marker.new, .find-cluster.new { animation: none; box-shadow: 0 0 0 4px var(--c), 0 0 0 6px var(--text); }
+}
+.new-tag {
+  font-size: 0.75rem; font-weight: 800;
+  padding: 0 6px; border-radius: 6px;
+  background: var(--text); color: var(--bg);
+}
+.panel select {
+  width: 100%; min-height: var(--tap);
+  padding: 8px 12px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--surface);
+  font-size: 1rem;
+}

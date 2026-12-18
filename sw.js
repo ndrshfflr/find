@@ -8,6 +8,7 @@ const SHELL = [
   'index.html',
   'manifest.webmanifest',
   'css/app.css',
+  'js/alerts.js',
   'js/app.js',
   'js/arterApi.js',
   'js/details.js',

@@ -11,6 +11,7 @@ import { Sheet } from './sheet.js';
 import { DetailsView, Lightbox } from './details.js';
 import { FindList } from './list.js';
 import { fetchRoute, modeByKey, MODES, DEFAULT_ORS_URL } from './route.js';
+import { NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM } from './alerts.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
 const $ = (sel) => document.querySelector(sel);
@@ -36,6 +37,7 @@ const settings = {
   orsKey: store.load('orsKey', ''),
   orsUrl: store.load('orsUrl', ''),
   orthoKey: store.load('orthoKey', ''),
+  alertKm: store.load('alertKm', DEFAULT_ALERT_KM), // null = off
 };
 
 const state = {
@@ -95,6 +97,7 @@ const locator = new LocationWatcher((pos, locState) => {
   // Moving: refresh distances; re-sort/re-filter only after ~100 m.
   details.refreshPosition({ panel: false });
   list.updateDistances();
+  alerts.render();
   const needsResort = prefs.sort === 'nearest' || prefs.filters.radiusKm != null;
   if (needsResort && (!lastSortPos || distanceM(lastSortPos.lat, lastSortPos.lon, pos.lat, pos.lon) > 100)) {
     lastSortPos = pos;
@@ -116,6 +119,7 @@ const map = new FindMap($('#map'), {
   layer: prefs.layer,
   orthoKey: settings.orthoKey,
   onSelect: (f) => selectFind(f),
+  isNew: (id) => alerts.isNew(id),
   onViewChange: (v) => { prefs.mapView = v; savePref('mapView'); },
   onLayerChange: (key) => { prefs.layer = key; savePref('layer'); },
 });
@@ -153,6 +157,15 @@ const list = new FindList({
   onSelect: (f) => selectFind(f, { fromList: true }),
   onRefresh: () => refresh(),
   dist,
+  isNew: (id) => alerts.isNew(id),
+});
+
+const alerts = new NewFindAlerts({
+  el: $('#alert'),
+  dist,
+  getPosition: () => locator.position,
+  onOpen: (f) => selectFind(f, { fromList: true }),
+  onChange: () => update(),
 });
 
 // ---------------------------------------------------------------------------
@@ -162,6 +175,7 @@ const list = new FindList({
 function selectFind(find, { fromList = false } = {}) {
   if (!find) return;
   state.selected = find;
+  alerts.seenFind(find.id);
   sheet.open('peek');
   details.show(find);
   map.select(find, {
@@ -242,6 +256,7 @@ async function refresh() {
     state.fromCache = false;
     state.error = null;
     saveCache();
+    alerts.check(state.finds, settings.alertKm);
   } catch (err) {
     state.error = err;
     if (!state.finds.length) restoreCache();
@@ -449,24 +464,27 @@ function openSettings() {
   $('#ors-url').value = settings.orsUrl;
   $('#ors-url').placeholder = DEFAULT_ORS_URL;
   $('#ortho-key').value = settings.orthoKey;
+  $('#alert-km').innerHTML = ALERT_RADII.map((km) => `<option value="${km ?? ''}">${km == null ? 'Fra' : `${km} km`}</option>`).join('');
+  $('#alert-km').value = settings.alertKm == null ? '' : String(settings.alertKm);
   $('#settings').showModal();
 }
 $('#btn-settings').addEventListener('click', openSettings);
 
-$('#settings').addEventListener('close', () => {
-  if ($('#settings').returnValue !== 'save') return;
+// Save on submit (the "Gem" button). Submit fires reliably and at once,
+// unlike the dialog's close event; Escape closes without saving.
+$('#settings-form').addEventListener('submit', (e) => {
+  if (e.submitter?.value !== 'save') return;
   const orthoBefore = settings.orthoKey;
   settings.orsKey = $('#ors-key').value.trim();
   settings.orsUrl = $('#ors-url').value.trim();
   settings.orthoKey = $('#ortho-key').value.trim();
-  Object.entries(settings).forEach(([k, v]) => (v ? store.save(k, v) : store.remove(k)));
+  settings.alertKm = $('#alert-km').value === '' ? null : Number($('#alert-km').value);
+  ['orsKey', 'orsUrl', 'orthoKey'].forEach((k) => (settings[k] ? store.save(k, settings[k]) : store.remove(k)));
+  store.save('alertKm', settings.alertKm);
   if (settings.orthoKey !== orthoBefore) map.setOrthoKey(settings.orthoKey);
   details.refreshPosition();
   toast('Indstillinger gemt');
 });
-// Reset returnValue so closing with Escape does not count as "save".
-$('#settings').addEventListener('cancel', () => { $('#settings').returnValue = ''; });
-$('#btn-settings').addEventListener('click', () => { $('#settings').returnValue = ''; }, { capture: true });
 
 $('#settings-clear').addEventListener('click', () => {
   if (!window.confirm('Slette nøgler, filtre og gemte fund på denne telefon?')) return;

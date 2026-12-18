@@ -14,11 +14,11 @@ const orthoUrl = (key) =>
   '&version=1.0.0&layer=orto_foraar_webm&style=default&format=image/jpeg&tilematrixset=DFD_GoogleMapsCompatible' +
   `&tilematrix={z}&tilerow={y}&tilecol={x}&apikey=${encodeURIComponent(key)}`;
 
-function markerIcon(find, selected) {
+function markerIcon(find, selected, isNew) {
   const r = find.redlist;
   const big = r.redListed;
   const size = big ? 28 : 18;
-  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}`;
+  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}${isNew ? ' new' : ''}`;
   return L.divIcon({
     className: '',
     html: `<div class="${cls}" style="--c:${r.color};--ink:${r.ink};width:${size}px;height:${size}px">${big ? r.code : ''}</div>`,
@@ -27,24 +27,27 @@ function markerIcon(find, selected) {
   });
 }
 
-function clusterIcon(cluster) {
+function clusterIcon(cluster, isNew) {
   let top = REDLIST_UNKNOWN;
+  let hasNew = false;
   for (const m of cluster.getAllChildMarkers()) {
     if (m.options.find.redlist.rank < top.rank) top = m.options.find.redlist;
+    hasNew = hasNew || isNew(m.options.find.id);
   }
   const n = cluster.getChildCount();
   const size = n < 10 ? 36 : n < 50 ? 42 : 50;
   return L.divIcon({
     className: '',
-    html: `<div class="find-cluster" style="--c:${top.color};--ink:${top.ink};width:${size}px;height:${size}px" aria-label="${n} fund, mest truede: ${top.da}">${n}</div>`,
+    html: `<div class="find-cluster${hasNew ? ' new' : ''}" style="--c:${top.color};--ink:${top.ink};width:${size}px;height:${size}px" aria-label="${n} fund, mest truede: ${top.da}">${n}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
 }
 
 export class FindMap {
-  constructor(el, { view, layer, orthoKey, onSelect, onViewChange, onLayerChange }) {
+  constructor(el, { view, layer, orthoKey, onSelect, onViewChange, onLayerChange, isNew = () => false }) {
     this.onSelect = onSelect;
+    this.isNew = isNew;
     this.onViewChange = onViewChange;
     this.onLayerChange = onLayerChange;
     this.markers = new Map(); // find id -> marker
@@ -70,7 +73,7 @@ export class FindMap {
     this.setOrthoKey(orthoKey, layer);
 
     this.cluster = L.markerClusterGroup({
-      iconCreateFunction: clusterIcon,
+      iconCreateFunction: (c) => clusterIcon(c, this.isNew),
       showCoverageOnHover: false,
       spiderfyOnMaxZoom: true,
       maxClusterRadius: 50,
@@ -130,7 +133,7 @@ export class FindMap {
     this.markers.clear();
     const list = finds.map((f) => {
       const m = L.marker([f.lat, f.lon], {
-        icon: markerIcon(f, f.id === this.selectedId),
+        icon: markerIcon(f, f.id === this.selectedId, this.isNew(f.id)),
         find: f,
         keyboard: true,
         title: `${f.displayName} (${f.redlist.da})`,
@@ -150,13 +153,13 @@ export class FindMap {
   /** Highlight a find, draw its uncertainty circles and bring it into view. */
   select(find, { details, bottomInset = 0, zoomTo = false } = {}) {
     const prev = this.markers.get(this.selectedId);
-    if (prev) prev.setIcon(markerIcon(prev.options.find, false));
+    if (prev) prev.setIcon(markerIcon(prev.options.find, false, this.isNew(prev.options.find.id)));
     this.selectedId = find?.id ?? null;
     this.selectionLayer.clearLayers();
     if (!find) return;
 
     const m = this.markers.get(find.id);
-    if (m) m.setIcon(markerIcon(find, true));
+    if (m) m.setIcon(markerIcon(find, true, this.isNew(find.id)));
     this.drawUncertainty(find, details);
 
     const latlng = L.latLng(find.lat, find.lon);

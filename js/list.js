@@ -7,7 +7,7 @@ import { badge } from './details.js';
 const { esc } = fmt;
 
 export class FindList {
-  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find) } */
+  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find), isNew(id) } */
   constructor(ctx) {
     this.ctx = ctx;
     this.finds = [];
@@ -45,7 +45,7 @@ export class FindList {
     return `<li><button type="button" class="row" data-id="${f.id}">
       ${thumb}
       <span class="row-main">
-        <span class="row-title"><span>${esc(f.displayName)}</span>${badge(f.redlist)}</span>
+        <span class="row-title"><span>${esc(f.displayName)}</span>${badge(f.redlist)}${this.ctx.isNew?.(f.id) ? '<span class="new-tag">Ny</span>' : ''}</span>
         ${sci}
         <span class="row-meta">
           <span>${esc(f.groupName)}</span>

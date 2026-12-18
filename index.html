@@ -58,6 +58,7 @@
       <button type="button" class="chip" id="quick-redlisted" aria-pressed="false">Kun rødlistede</button>
     </div>
     <div id="banner" class="banner" role="status" hidden></div>
+    <div id="alert" class="alert-card" role="alert" hidden></div>
   </header>
 
   <main>
@@ -170,6 +171,12 @@
             <input id="ors-url" name="orsUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://api.heigit.org/openrouteservice">
             <p class="hint">Til en selv-hostet openrouteservice. Lad feltet stå tomt for HeiGIT’s server.</p>
           </details>
+        </fieldset>
+        <fieldset>
+          <legend>Nye rødlistede fund</legend>
+          <p class="hint">Mens appen er åben, får du besked, når der kommer et nyt rødlistet fund (RE–NT) inden for denne afstand.</p>
+          <label for="alert-km">Afstand</label>
+          <select id="alert-km" name="alertKm"></select>
         </fieldset>
         <fieldset>
           <legend>Luftfoto (Klimadatastyrelsen)</legend>
