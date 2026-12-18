@@ -317,7 +317,7 @@ export class DetailsView {
     } else if (act === 'in-app-route') {
       this.ctx.onInAppRoute(f, this.ctx.getMode());
     } else if (act === 'comaps') {
-      openAppUrl(coMapsUrl(f, this.ctx.getPosition()), () =>
+      openAppUrl(coMapsUrl(f), () =>
         this.ctx.toast(`CoMaps åbnede ikke. Er den installeret? <a href="${APP_STORE.comaps}" target="_blank" rel="noopener">Hent CoMaps</a>`));
     } else if (act === 'osmand') {
       openAppUrl(osmandUrl(f), () =>

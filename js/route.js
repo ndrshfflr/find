@@ -67,18 +67,14 @@ export async function fetchRoute({ baseUrl, key, mode, from, to, signal }) {
 }
 
 // CoMaps on iOS (parsers in comaps libs/map/mwm_url.cpp):
-//   geo-navigation:///directions?source=LAT,LON&destination=LAT,LON
-// ParseGeoNav marks the points as start and finish. Its cm://route links
-// leave the point types unset on iOS, so the route can lose its destination,
-// and om:// links (also registered by CoMaps) are not parsed at all.
-// geo-navigation has no travel-mode parameter: CoMaps uses its last-used one.
-// Without my position, show the point (cm://map, ll before n) and route from there.
-export function coMapsUrl(find, pos) {
-  if (pos) {
-    return `geo-navigation:///directions?source=${pos.lat},${pos.lon}&destination=${find.lat},${find.lon}`;
-  }
-  return `cm://map?ll=${find.lat},${find.lon}&n=${encodeURIComponent(find.displayName)}`;
-}
+//   geo-navigation:///directions?destination=LAT,LON
+// ParseGeoNav marks the point as the finish. Its cm://route links leave the
+// point types unset on iOS, so the route can lose its destination, and om://
+// links (also registered by CoMaps) are not parsed at all. No source is sent,
+// so the navigation app starts from the phone's live location.
+// geo-navigation has no travel-mode parameter: the app uses its last-used one.
+export const coMapsUrl = (find) =>
+  `geo-navigation:///directions?destination=${find.lat},${find.lon}`;
 
 // OsmAnd for iOS (OsmAnd-iOS Sources/Helpers/DeepLinkManager/DeepLinkParser.swift):
 //   osmandmaps://navigate?lat=LAT&lon=LON&title=NAME

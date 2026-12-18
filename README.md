@@ -134,11 +134,12 @@ its API differs.
 The Route button can also open two open-source navigation apps. The URL
 formats were taken from each app's own source code:
 
-- **[CoMaps](https://www.comaps.app)** (`geo-navigation:///directions?source=LAT,LON&destination=LAT,LON`).
-  The route needs your position. Without it, the app opens CoMaps showing
-  the find (`cm://map?ll=…&n=…`), and you start the route there. CoMaps
-  uses its last-used travel mode, because this link format has none. (On
-  iOS, CoMaps' own `cm://route` links leave the start and destination
+- **[CoMaps](https://www.comaps.app)** (`geo-navigation:///directions?destination=LAT,LON`).
+  Only the destination is sent, so the route starts from the phone's live
+  location. The app uses its last-used travel mode, because this link format
+  has none. iOS hands `geo-navigation` links to whichever navigation app
+  claims them (for example the default navigation app), not always CoMaps.
+  (On iOS, CoMaps' own `cm://route` links leave the start and destination
   unmarked, and it ignores the route in Organic Maps' `om://` links.)
 - **OsmAnd** (`osmandmaps://navigate?lat=…&lon=…&title=…`). It starts
   navigation from your position using the profile selected in OsmAnd.
