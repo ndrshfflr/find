@@ -7,9 +7,9 @@
 export const DEFAULT_ORS_URL = 'https://api.heigit.org/openrouteservice';
 
 export const MODES = [
-  { key: 'foot', label: 'Gå', ors: 'foot-walking', comaps: 'pedestrian' },
-  { key: 'bike', label: 'Cykel', ors: 'cycling-regular', comaps: 'bicycle' },
-  { key: 'car', label: 'Bil', ors: 'driving-car', comaps: 'vehicle' },
+  { key: 'foot', label: 'Gå', ors: 'foot-walking' },
+  { key: 'bike', label: 'Cykel', ors: 'cycling-regular' },
+  { key: 'car', label: 'Bil', ors: 'driving-car' },
 ];
 export const modeByKey = (k) => MODES.find((m) => m.key === k) ?? MODES[0];
 
@@ -66,19 +66,18 @@ export async function fetchRoute({ baseUrl, key, mode, from, to, signal }) {
   return { geojson: data, distance: summary.distance ?? 0, duration: summary.duration ?? 0 };
 }
 
-// CoMaps URL API (parser in comaps libs/map/mwm_url.cpp, prefixes in libs/ge0/parser.hpp):
-//   cm://route?sll=LAT,LON&saddr=NAME&dll=LAT,LON&daddr=NAME&type=pedestrian|bicycle|vehicle|transit
-// CoMaps also registers Organic Maps' om:// scheme on iOS but does not parse
-// it, so om:// links open the app without a target. All five route parameters
-// are required in that order, so a route needs my position. Without it, show
-// the point (cm://map, ll before n) and route from there.
-export function coMapsUrl(find, mode, pos) {
-  const name = encodeURIComponent(find.displayName);
+// CoMaps on iOS (parsers in comaps libs/map/mwm_url.cpp):
+//   geo-navigation:///directions?source=LAT,LON&destination=LAT,LON
+// ParseGeoNav marks the points as start and finish. Its cm://route links
+// leave the point types unset on iOS, so the route can lose its destination,
+// and om:// links (also registered by CoMaps) are not parsed at all.
+// geo-navigation has no travel-mode parameter: CoMaps uses its last-used one.
+// Without my position, show the point (cm://map, ll before n) and route from there.
+export function coMapsUrl(find, pos) {
   if (pos) {
-    return `cm://route?sll=${pos.lat},${pos.lon}&saddr=${encodeURIComponent('Min position')}` +
-      `&dll=${find.lat},${find.lon}&daddr=${name}&type=${modeByKey(mode).comaps}`;
+    return `geo-navigation:///directions?source=${pos.lat},${pos.lon}&destination=${find.lat},${find.lon}`;
   }
-  return `cm://map?ll=${find.lat},${find.lon}&n=${name}`;
+  return `cm://map?ll=${find.lat},${find.lon}&n=${encodeURIComponent(find.displayName)}`;
 }
 
 // OsmAnd for iOS (OsmAnd-iOS Sources/Helpers/DeepLinkManager/DeepLinkParser.swift):
