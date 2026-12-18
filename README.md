@@ -1,8 +1,11 @@
-# Fund – recent species finds from arter.dk
+# Skolli – recent species finds from arter.dk
 
 A small personal web app (PWA) that shows the most recent species finds
 ("fund") reported on [arter.dk](https://arter.dk) on a map of Denmark, sorted
 and filtered by Danish Red List status, with routes to each find.
+
+The name is an old Norse nickname for the fox, "the skulker"; the icon is a
+fox sniffing out a red find.
 
 It runs at **https://find.shiffler.dk** and is meant to be added to an iPhone
 home screen. The app's interface is in Danish.

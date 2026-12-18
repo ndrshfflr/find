@@ -1,6 +1,6 @@
 {
-  "name": "Fund – seneste artsfund",
-  "short_name": "Fund",
+  "name": "Skolli – seneste artsfund",
+  "short_name": "Skolli",
   "description": "Seneste artsfund fra arter.dk på et kort, sorteret efter rødlistestatus.",
   "lang": "da",
   "id": "/",
