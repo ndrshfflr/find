@@ -1,0 +1,69 @@
+// Service worker: caches the app shell so the app opens instantly and works
+// offline. arter.dk, routing and map tiles are not intercepted: data is always
+// fetched fresh, and the app keeps the last finds in localStorage itself.
+
+const CACHE = 'fund-shell-v1';
+const SHELL = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'css/app.css',
+  'js/app.js',
+  'js/arterApi.js',
+  'js/details.js',
+  'js/filters.js',
+  'js/format.js',
+  'js/geo.js',
+  'js/list.js',
+  'js/map.js',
+  'js/route.js',
+  'js/sheet.js',
+  'js/storage.js',
+  'vendor/leaflet/leaflet.js',
+  'vendor/leaflet/leaflet.css',
+  'vendor/leaflet/images/layers.png',
+  'vendor/leaflet/images/layers-2x.png',
+  'vendor/markercluster/leaflet.markercluster.js',
+  'vendor/markercluster/MarkerCluster.css',
+  'icons/icon.svg',
+  'icons/icon-192.png',
+  'icons/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+// Stale-while-revalidate for our own files: answer from the cache at once and
+// refresh the cache in the background, so a new deploy shows up on next launch.
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+
+  const key = req.mode === 'navigate' ? 'index.html' : url.pathname.replace(/^\//, '') || 'index.html';
+  event.respondWith(
+    caches.open(CACHE).then(async (cache) => {
+      const cached = await cache.match(key, { ignoreSearch: true });
+      const network = fetch(req.mode === 'navigate' ? 'index.html' : req)
+        .then((res) => {
+          if (res.ok) cache.put(key, res.clone());
+          return res;
+        })
+        .catch(() => null);
+      if (cached) {
+        event.waitUntil(network);
+        return cached;
+      }
+      return (await network) ?? new Response('Offline', { status: 503, statusText: 'Offline' });
+    }),
+  );
+});
