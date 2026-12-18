@@ -31,6 +31,14 @@ shown with their name and licence.
   NE → unknown, newest first within each), newest or nearest. Filters for
   red-list status (one-tap "Kun rødlistede"), species group, time window and
   distance. Sort, filters, map layer and map position are remembered.
+- **7 days:** the "7 dage" chip switches from the live feed (about the last
+  22 hours) to red-listed finds from the last 7 days, using arter.dk's search.
+  The red-list chips choose what is searched for (default RE–NT).
+- **New red-listed finds near you:** while the app is open, a new red-listed
+  find within a chosen distance (default 10 km, set in Settings) shows an
+  alert card, and its marker pulses.
+- **Saved finds:** "Gem" in the details sheet keeps a find (with its details)
+  on the phone; the "Gemte" tab lists them, also offline.
 - Works offline with the last fetched finds ("Offline – data fra kl. …").
   Refreshes every 2 minutes while the app is open, plus a refresh button and
   pull-to-refresh in the list. No polling in the background.
@@ -59,6 +67,8 @@ permission) to the URL; this only works on localhost.
 | `js/map.js` | Leaflet map, markers, clusters, position, route line |
 | `js/details.js`, `js/sheet.js` | Details bottom sheet and photo viewer |
 | `js/list.js`, `js/filters.js` | List view, sorting and filters |
+| `js/alerts.js` | Alert for new red-listed finds near you |
+| `js/saved.js` | Saved finds (localStorage) |
 | `js/route.js` | openrouteservice and navigation-app links |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: service worker, manifest, icons |
 | `vendor/` | Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (BSD-2 / MIT), vendored so the app needs no CDN |
@@ -72,13 +82,22 @@ origin (`Access-Control-Allow-Origin: *`), so no backend is needed.
 - `GET https://arter.dk/api/live-records?take=250`: newest finds (max 250).
 - `GET https://arter.dk/api/Records/{recordId}`: details for one find, fetched
   only when a find is opened, then cached in memory.
+- `GET https://arter.dk/api/Records/search-record-list?…`: the website's
+  search, used for "7 dage" (it is a GET with query parameters, not a POST).
+  The app sends `periodFilterMode=1&days=7&periodFilterField=1` (last 7 days
+  by observation date), `orderBy=1` (newest first), `take=500` and one
+  `redListStatus=` per category. Items have the same shape as the details
+  endpoint and include `redlistStatus`. The search index lags the live feed
+  by about a day, so the app merges both. It is fetched at most every 15
+  minutes, or when you change the red-list chips or pull to refresh.
 - Photos: arter.dk stores scaled copies next to each photo
   (`…_small.jpg`, 192×256, and `…_medium.jpg`, 576×768). The list uses
   `_small` and the details sheet uses `_medium`, which keeps mobile data use
   low (originals are often 2+ MB). Full-screen view loads the original.
 
-The red-list status is always taken from the live feed, because the details
-endpoint returns `null` for it. The enum labels (validation status, life
+The red-list status is taken from the live feed (or the search), because the
+details endpoint returns `null` for it. Media `type` is 1 = image, 2 = video,
+3 = audio (older photos have 0); only images are shown. The enum labels (validation status, life
 stage, habitat, substrate, behaviour, sex, licence) were copied from the
 arter.dk front-end code.
 
