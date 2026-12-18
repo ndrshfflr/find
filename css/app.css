@@ -189,7 +189,9 @@ body:not([data-view="map"]) .legend,
 body:not([data-view="map"]) .route-card { display: none; }
 body[data-view="saved"] .list-sort,
 body[data-view="saved"] .ptr,
-body[data-view="saved"] #quick-redlisted { display: none; }
+body[data-view="saved"] .quick-chips { display: none; }
+body[data-source="week"] #quick-redlisted { display: none; }
+.quick-chips { display: flex; gap: 6px; margin-left: auto; }
 body[data-view="saved"] #btn-filters { visibility: hidden; }
 
 .ptr {

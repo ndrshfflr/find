@@ -191,6 +191,40 @@ export async function fetchLiveRecords(take = LIVE_MAX_TAKE, opts) {
   return finds;
 }
 
+const SEARCH_MAX_TAKE = 500; // the search endpoint accepts at least 500 per page
+
+/**
+ * Finds from the last `days` days with the given red-list values, newest
+ * first, via the website's search (GET /Records/search-record-list).
+ * Its index lags the live feed by about a day. Returns
+ * { finds, total } where total may exceed finds.length.
+ */
+export async function searchRecentRecords({ days = 7, redlistValues, take = SEARCH_MAX_TAKE } = {}, opts) {
+  const params = new URLSearchParams({
+    resultMode: '3',
+    includeDescendantTaxons: 'true',
+    includeTotalResultCount: 'true',
+    orderBy: '1', // newest first
+    periodFilterField: '1', // observation date
+    periodFilterMode: '1', // the last `days` days
+    days: String(days),
+    enforceMapFilter: 'false',
+    hasDistrict: 'true',
+    skip: '0',
+    take: String(Math.min(SEARCH_MAX_TAKE, take)),
+  });
+  redlistValues.forEach((v) => params.append('redListStatus', String(v)));
+  const data = await getJson(`${API_BASE}/Records/search-record-list?${params}`, opts);
+  if (!data || !Array.isArray(data.items)) {
+    throw new ArterApiError('Formatet på arter.dk’s søgning er ændret.', { kind: 'shape' });
+  }
+  const finds = data.items.map(mapSearchRecord).filter(Boolean);
+  if (data.items.length > 0 && finds.length === 0) {
+    throw new ArterApiError('Formatet på arter.dk’s søgning er ændret.', { kind: 'shape' });
+  }
+  return { finds, total: num(data.totalCount) ?? finds.length };
+}
+
 const detailsCache = new Map(); // recordId -> Promise<details>
 
 /** Details for one find, cached in memory for the session. */
@@ -252,6 +286,38 @@ export function mapLiveRecord(raw) {
   };
 }
 
+/** One item from the search -> the same find object as mapLiveRecord. Search
+ * items look like the details endpoint and carry redlistStatus. */
+export function mapSearchRecord(raw) {
+  const geo = raw?.geoLocation;
+  const lat = num(geo?.latitude);
+  const lon = num(geo?.longitude);
+  if (raw?.id == null || lat == null || lon == null) return null;
+  const vernacular = text(raw.acceptedVernacularName);
+  const scientific = text(raw.scientificName);
+  const group = num(raw.speciesGroup) ?? 0;
+  const photo = (raw.recordMedia ?? []).find((m) => m && text(m.url) && m.type !== 2 && m.type !== 3);
+  return {
+    id: raw.id,
+    vernacularName: vernacular,
+    scientificName: scientific,
+    displayName: vernacular ?? scientific ?? text(raw.recordName) ?? 'Ukendt art',
+    group,
+    groupName: SPECIES_GROUPS[group] ?? 'Ukendt gruppe',
+    imageUrl: photo ? photo.url : null,
+    observedAt: toDate(raw.observationAt),
+    recordedAt: toDate(raw.recordedAt),
+    redlist: redlistByValue(raw.redlistStatus),
+    userName: text(raw.reporter?.name) ?? text(raw.userName),
+    lat,
+    lon,
+    uncertainty: num(geo.uncertaintyInMeters),
+    region: null,
+    municipality: null,
+    district: text(raw.locality), // search items only carry a district-level name
+  };
+}
+
 const label = (table, v) => (v == null ? null : table[v] ?? `Ukendt (${v})`);
 
 // habitatdirektivet / artsfredningsbekendtgoerelsen were null in every sample;
@@ -274,7 +340,8 @@ export function mapDetails(raw) {
   const geo = raw.geoLocation ?? {};
   const ancestors = raw.acceptedTaxonClassification?.ancestorTaxa ?? [];
   const media = (raw.recordMedia ?? [])
-    .filter((m) => m && text(m.url) && (m.type == null || m.type === 0)) // type 0 = photo
+    // Media type 1 = image, 2 = video, 3 = audio; older photos have type 0.
+    .filter((m) => m && text(m.url) && m.type !== 2 && m.type !== 3)
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map((m) => ({
       url: m.url,

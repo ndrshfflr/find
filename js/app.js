@@ -1,5 +1,7 @@
 // App wiring: state, data loading and polling, views, filters and settings.
-import { fetchLiveRecords, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey } from './arterApi.js';
+import {
+  fetchLiveRecords, searchRecentRecords, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey,
+} from './arterApi.js';
 import * as store from './storage.js';
 import * as fmt from './format.js';
 import { distanceM, LocationWatcher } from './geo.js';
@@ -15,6 +17,8 @@ import { NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM } from './alerts.js';
 import { SavedFinds } from './saved.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
+const WEEK_REFRESH_MS = 15 * 60 * 1000; // the 7-day search is repeated at most every 15 minutes
+const WEEK_DAYS = 7;
 const $ = (sel) => document.querySelector(sel);
 const { esc } = fmt;
 
@@ -30,9 +34,11 @@ const prefs = {
   mapView: store.load('mapView', null),
   legendOpen: store.load('legendOpen', true),
   mode: store.load('mode', 'foot'),
+  source: store.load('source', 'live'), // 'live' (latest ~22 h) or 'week' (last 7 days)
 };
 if (!SORTS.some((s) => s.key === prefs.sort)) prefs.sort = 'redlist';
 if (!['map', 'list', 'saved'].includes(prefs.view)) prefs.view = 'map';
+if (!['live', 'week'].includes(prefs.source)) prefs.source = 'live';
 if (!MODES.some((m) => m.key === prefs.mode)) prefs.mode = 'foot';
 
 const settings = {
@@ -50,6 +56,8 @@ const state = {
   loading: false,
   selected: null,
   route: null,
+  // 7-day search: its index lags about a day, so it is combined with the live feed.
+  week: { finds: [], total: 0, fetchedAt: null, key: '', error: null, loading: false },
 };
 
 const savePref = (key) => store.save(key, prefs[key]);
@@ -168,7 +176,7 @@ const list = new FindList({
   items: $('#list-items'),
   empty: $('#list-empty'),
   onSelect: (f) => selectFind(f, { fromList: true }),
-  onRefresh: () => refresh(),
+  onRefresh: () => refresh({ manual: true }),
   dist,
   isNew: (id) => alerts.isNew(id),
 });
@@ -257,7 +265,7 @@ function restoreCache() {
   return true;
 }
 
-async function refresh() {
+async function refresh({ manual = false } = {}) {
   if (state.loading) return;
   state.loading = true;
   $('#btn-refresh').classList.add('spinning');
@@ -279,6 +287,52 @@ async function refresh() {
     $('#btn-refresh').removeAttribute('aria-busy');
     update();
   }
+  if (prefs.source === 'week') refreshWeek({ force: manual });
+}
+
+/** Red-list values searched in 7-day mode: the selected categories, or RE–NT. */
+function weekRedlistKeys() {
+  const keys = prefs.filters.redlist.length ? prefs.filters.redlist : RED_LISTED_KEYS;
+  return keys.filter((k) => k !== 'unknown');
+}
+
+let weekAbort = null;
+async function refreshWeek({ force = false } = {}) {
+  const w = state.week;
+  const keys = weekRedlistKeys();
+  const key = keys.slice().sort().join(',');
+  const fresh = w.fetchedAt && Date.now() - w.fetchedAt.getTime() < WEEK_REFRESH_MS && w.key === key;
+  if ((fresh && !force) || !keys.length) {
+    if (!keys.length) { w.finds = []; w.total = 0; w.key = key; update(); }
+    return;
+  }
+  weekAbort?.abort();
+  weekAbort = new AbortController();
+  w.loading = true;
+  update();
+  try {
+    const r = await searchRecentRecords(
+      { days: WEEK_DAYS, redlistValues: keys.map((k) => redlistByKey(k).value) },
+      { signal: weekAbort.signal },
+    );
+    Object.assign(w, { finds: r.finds, total: r.total, fetchedAt: new Date(), key, error: null });
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    w.error = err;
+  } finally {
+    w.loading = false;
+  }
+  update();
+}
+
+/** The finds currently in play: the live feed, or live + the 7-day search. */
+function dataset() {
+  if (prefs.source !== 'week') return state.finds;
+  const keys = new Set(weekRedlistKeys());
+  const byId = new Map(state.week.finds.map((f) => [f.id, f]));
+  // Add the last day from the live feed (the search lags); the live copy wins.
+  state.finds.filter((f) => keys.has(f.redlist.key)).forEach((f) => byId.set(f.id, f));
+  return [...byId.values()];
 }
 
 function renderBanner() {
@@ -298,6 +352,17 @@ function renderBanner() {
   } else if (state.fromCache && state.loading) {
     msg = `Viser data fra ${at} – henter nye fund…`;
   }
+  if (!msg && prefs.source === 'week') {
+    const w = state.week;
+    if (w.error) {
+      warn = true;
+      msg = `Kunne ikke søge i de sidste ${WEEK_DAYS} dage: ${w.error.message} Viser kun det seneste døgn.`;
+    } else if (w.loading) {
+      msg = `Søger i de sidste ${WEEK_DAYS} dage…`;
+    } else if (w.total > w.finds.length) {
+      msg = `Søgningen viser de ${w.finds.length} nyeste af ${w.total} fund. Vælg færre rødlistekategorier for at se dem alle.`;
+    }
+  }
   el.textContent = msg;
   el.classList.toggle('warn', warn);
   el.hidden = !msg;
@@ -316,17 +381,22 @@ function renderBanner() {
 // ---------------------------------------------------------------------------
 
 function effectiveFilters() {
+  const f = { ...prefs.filters };
   // The radius filter needs my position; without it, it is ignored.
-  return locator.position ? prefs.filters : { ...prefs.filters, radiusKm: null };
+  if (!locator.position) f.radiusKm = null;
+  // 7-day mode covers only the searched red-list categories.
+  if (prefs.source === 'week') f.redlist = weekRedlistKeys();
+  return f;
 }
 
 function update() {
-  const visible = applyFilters(state.finds, effectiveFilters(), dist);
+  const all = dataset();
+  const visible = applyFilters(all, effectiveFilters(), dist);
   const sorted = sortFinds(visible, prefs.sort === 'nearest' && !locator.position ? 'newest' : prefs.sort, dist);
   map.setFinds(sorted);
   if (state.selected) map.select(state.selected);
 
-  const total = state.finds.length;
+  const total = all.length;
   if (prefs.view === 'saved') {
     list.render(saved.finds());
     $('#list-empty').textContent = 'Ingen gemte fund endnu. Tryk på Gem i et fund for at gemme det her på telefonen.';
@@ -334,9 +404,11 @@ function update() {
   } else {
     list.render(sorted);
     $('#list-empty').textContent = 'Ingen fund passer til filtrene.';
-    $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund` : 'Henter fund…';
+    const span = prefs.source === 'week' ? ` · ${WEEK_DAYS} dage` : '';
+    $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund${span}` : 'Henter fund…';
   }
   $('#quick-redlisted').setAttribute('aria-pressed', String(isOnlyRedListed(prefs.filters)));
+  $('#quick-week').setAttribute('aria-pressed', String(prefs.source === 'week'));
   $('.dot-badge').hidden = !isFiltered(prefs.filters);
   $('#list-sort-select').value = prefs.sort;
   renderBanner();
@@ -360,7 +432,7 @@ function setView(view) {
 $('#tab-map').addEventListener('click', () => setView('map'));
 $('#tab-list').addEventListener('click', () => setView('list'));
 $('#tab-saved').addEventListener('click', () => setView('saved'));
-$('#btn-refresh').addEventListener('click', () => refresh());
+$('#btn-refresh').addEventListener('click', () => refresh({ manual: true }));
 $('#map-error-retry').addEventListener('click', () => refresh());
 $('#list-sort-select').addEventListener('change', (e) => {
   prefs.sort = e.target.value;
@@ -407,17 +479,43 @@ function setFilters(patch) {
   prefs.filters = { ...prefs.filters, ...patch };
   savePref('filters');
   update();
+  // In 7-day mode the red-list choice decides what is searched for.
+  if (prefs.source === 'week' && 'redlist' in patch) scheduleWeekSearch();
+}
+
+let weekTimer = null;
+function scheduleWeekSearch() {
+  clearTimeout(weekTimer);
+  weekTimer = setTimeout(() => refreshWeek(), 700); // wait for a few quick taps
 }
 
 const chip = (attrs, label, on, role = null) =>
   `<button type="button" class="chip" ${role ? `role="${role}" aria-checked="${on}"` : `aria-pressed="${on}"`} ${attrs}>${label}</button>`;
 
+const SOURCES = [
+  { key: 'live', label: 'Seneste døgn' },
+  { key: 'week', label: `Sidste ${WEEK_DAYS} dage` },
+];
+
+function setSource(source) {
+  prefs.source = source;
+  savePref('source');
+  document.body.dataset.source = source;
+  update();
+  if (source === 'week') refreshWeek();
+}
+
 function renderFilterPanel() {
   const f = prefs.filters;
+  const all = dataset();
+  $('#source-chips').innerHTML = SOURCES.map((x) => chip(`data-source="${x.key}"`, esc(x.label), prefs.source === x.key, 'radio')).join('');
+  $('#source-hint').textContent = prefs.source === 'week'
+    ? `Søger i arter.dk efter fund fra de sidste ${WEEK_DAYS} dage i de valgte rødlistekategorier (ingen valgt = RE–NT).`
+    : 'Det seneste døgns fund (op til 250) fra arter.dk’s liveliste.';
   $('#sort-chips').innerHTML = SORTS.map((s) => chip(`data-sort="${s.key}"`, esc(s.label), prefs.sort === s.key, 'radio')).join('');
 
   const counts = new Map();
-  state.finds.forEach((x) => counts.set(x.redlist.key, (counts.get(x.redlist.key) ?? 0) + 1));
+  all.forEach((x) => counts.set(x.redlist.key, (counts.get(x.redlist.key) ?? 0) + 1));
   $('#redlist-chips').innerHTML = REDLIST.map((r) => chip(
     `data-redlist="${r.key}"`,
     `<span class="swatch" style="background:${r.color}"></span>${esc(r.code === '–' ? 'Ukendt' : `${r.code} ${r.da}`)} <span aria-label="${counts.get(r.key) ?? 0} fund">(${counts.get(r.key) ?? 0})</span>`,
@@ -427,7 +525,7 @@ function renderFilterPanel() {
   $('[data-preset="all-redlist"]').setAttribute('aria-pressed', String(f.redlist.length === 0));
 
   const groupCounts = new Map();
-  state.finds.forEach((x) => groupCounts.set(x.group, (groupCounts.get(x.group) ?? 0) + 1));
+  all.forEach((x) => groupCounts.set(x.group, (groupCounts.get(x.group) ?? 0) + 1));
   $('#group-chips').innerHTML = Object.entries(SPECIES_GROUPS)
     .filter(([id]) => groupCounts.has(Number(id)) || f.groups.includes(Number(id)))
     .map(([id, name]) => chip(`data-group="${id}"`, `${esc(name)} (${groupCounts.get(Number(id)) ?? 0})`, f.groups.includes(Number(id))))
@@ -447,7 +545,9 @@ $('#filters').addEventListener('click', (e) => {
   const b = e.target.closest('button');
   if (!b || b.type === 'submit') return;
   const f = prefs.filters;
-  if (b.dataset.sort) {
+  if (b.dataset.source) {
+    setSource(b.dataset.source);
+  } else if (b.dataset.sort) {
     prefs.sort = b.dataset.sort;
     savePref('sort');
     update();
@@ -470,11 +570,14 @@ $('#filters').addEventListener('click', (e) => {
     prefs.filters = defaultFilters();
     savePref('filters');
     update();
+    if (prefs.source === 'week') scheduleWeekSearch();
   } else {
     return;
   }
   renderFilterPanel();
 });
+
+$('#quick-week').addEventListener('click', () => setSource(prefs.source === 'week' ? 'live' : 'week'));
 
 $('#quick-redlisted').addEventListener('click', () => {
   setFilters({ redlist: isOnlyRedListed(prefs.filters) ? [] : [...RED_LISTED_KEYS] });
@@ -549,6 +652,7 @@ window.addEventListener('offline', () => renderBanner());
 // ---------------------------------------------------------------------------
 
 renderLegend();
+document.body.dataset.source = prefs.source;
 setView(prefs.view);
 if (restoreCache()) update();
 refresh();

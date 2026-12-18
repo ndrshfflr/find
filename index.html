@@ -56,7 +56,10 @@
     </div>
     <div class="topbar-row sub">
       <p id="counter" class="counter" aria-live="polite">Henter fund…</p>
-      <button type="button" class="chip" id="quick-redlisted" aria-pressed="false">Kun rødlistede</button>
+      <span class="quick-chips">
+        <button type="button" class="chip" id="quick-week" aria-pressed="false">7 dage</button>
+        <button type="button" class="chip" id="quick-redlisted" aria-pressed="false">Kun rødlistede</button>
+      </span>
     </div>
     <div id="banner" class="banner" role="status" hidden></div>
     <div id="alert" class="alert-card" role="alert" hidden></div>
@@ -124,6 +127,11 @@
         <button type="submit" class="btn small primary">Færdig</button>
       </header>
       <div class="panel-body">
+        <fieldset>
+          <legend>Fund</legend>
+          <div class="chips" id="source-chips" role="radiogroup"></div>
+          <p class="hint" id="source-hint"></p>
+        </fieldset>
         <fieldset>
           <legend>Sortér</legend>
           <div class="chips" id="sort-chips" role="radiogroup"></div>
