@@ -3,7 +3,7 @@
 import { fetchRecordDetails, findPageUrl, imageVariant } from './arterApi.js';
 import * as fmt from './format.js';
 import { distanceM, bearing } from './geo.js';
-import { MODES, APP_STORE, organicMapsUrl, osmandUrl, osmandWebUrl, openAppUrl } from './route.js';
+import { MODES, APP_STORE, coMapsUrl, osmandUrl, osmandWebUrl, openAppUrl } from './route.js';
 
 const { esc } = fmt;
 
@@ -210,7 +210,7 @@ export class DetailsView {
       <div class="chips" role="radiogroup" aria-label="Transportform">${modes}</div>
       ${inApp}
       <div class="nav-apps">
-        <button type="button" class="btn" data-act="organic">Organic Maps</button>
+        <button type="button" class="btn" data-act="comaps">CoMaps</button>
         <button type="button" class="btn" data-act="osmand">OsmAnd</button>
       </div>
       <p class="hint">${pos ? 'Navigationsapps giver rutevejledning sving for sving.' : 'Navigationsappen finder selv din position.'}
@@ -316,9 +316,9 @@ export class DetailsView {
       this.body.querySelectorAll('[data-act="mode"]').forEach((b) => b.setAttribute('aria-checked', String(b === el)));
     } else if (act === 'in-app-route') {
       this.ctx.onInAppRoute(f, this.ctx.getMode());
-    } else if (act === 'organic') {
-      openAppUrl(organicMapsUrl(f, this.ctx.getMode(), this.ctx.getPosition()), () =>
-        this.ctx.toast(`Organic Maps åbnede ikke. Er den installeret? <a href="${APP_STORE.organic}" target="_blank" rel="noopener">Hent Organic Maps</a>`));
+    } else if (act === 'comaps') {
+      openAppUrl(coMapsUrl(f, this.ctx.getMode(), this.ctx.getPosition()), () =>
+        this.ctx.toast(`CoMaps åbnede ikke. Er den installeret? <a href="${APP_STORE.comaps}" target="_blank" rel="noopener">Hent CoMaps</a>`));
     } else if (act === 'osmand') {
       openAppUrl(osmandUrl(f), () =>
         this.ctx.toast(`OsmAnd åbnede ikke. <a href="${APP_STORE.osmand}" target="_blank" rel="noopener">Hent OsmAnd</a> eller <a href="${esc(osmandWebUrl(f, this.ctx.getMode()))}" target="_blank" rel="noopener">åbn ruten på osmand.net</a>`));

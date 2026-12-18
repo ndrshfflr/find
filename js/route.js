@@ -1,5 +1,5 @@
 // Routing: in-app routes via openrouteservice, and hand-off to the
-// open-source navigation apps Organic Maps and OsmAnd.
+// open-source navigation apps CoMaps and OsmAnd.
 
 // HeiGIT moved openrouteservice from api.openrouteservice.org (shut down
 // 2026-11-24) to api.heigit.org/openrouteservice. A self-hosted
@@ -7,14 +7,14 @@
 export const DEFAULT_ORS_URL = 'https://api.heigit.org/openrouteservice';
 
 export const MODES = [
-  { key: 'foot', label: 'Gå', ors: 'foot-walking', organic: 'pedestrian' },
-  { key: 'bike', label: 'Cykel', ors: 'cycling-regular', organic: 'bicycle' },
-  { key: 'car', label: 'Bil', ors: 'driving-car', organic: 'vehicle' },
+  { key: 'foot', label: 'Gå', ors: 'foot-walking', comaps: 'pedestrian' },
+  { key: 'bike', label: 'Cykel', ors: 'cycling-regular', comaps: 'bicycle' },
+  { key: 'car', label: 'Bil', ors: 'driving-car', comaps: 'vehicle' },
 ];
 export const modeByKey = (k) => MODES.find((m) => m.key === k) ?? MODES[0];
 
 export const APP_STORE = {
-  organic: 'https://apps.apple.com/app/id1567437057',
+  comaps: 'https://apps.apple.com/app/comaps/id6747180809',
   osmand: 'https://apps.apple.com/app/id934850257',
 };
 
@@ -66,17 +66,19 @@ export async function fetchRoute({ baseUrl, key, mode, from, to, signal }) {
   return { geojson: data, distance: summary.distance ?? 0, duration: summary.duration ?? 0 };
 }
 
-// Organic Maps URL API (omaps.app/api, parser in organicmaps libs/map/mwm_url.cpp):
-//   om://route?sll=LAT,LON&saddr=NAME&dll=LAT,LON&daddr=NAME&type=pedestrian|bicycle|vehicle|transit
-// All five parameters are required in that order, so a route needs my
-// position. Without it, show the point (om://map) and route from there.
-export function organicMapsUrl(find, mode, pos) {
+// CoMaps URL API (parser in comaps libs/map/mwm_url.cpp, prefixes in libs/ge0/parser.hpp):
+//   cm://route?sll=LAT,LON&saddr=NAME&dll=LAT,LON&daddr=NAME&type=pedestrian|bicycle|vehicle|transit
+// CoMaps also registers Organic Maps' om:// scheme on iOS but does not parse
+// it, so om:// links open the app without a target. All five route parameters
+// are required in that order, so a route needs my position. Without it, show
+// the point (cm://map, ll before n) and route from there.
+export function coMapsUrl(find, mode, pos) {
   const name = encodeURIComponent(find.displayName);
   if (pos) {
-    return `om://route?sll=${pos.lat},${pos.lon}&saddr=${encodeURIComponent('Min position')}` +
-      `&dll=${find.lat},${find.lon}&daddr=${name}&type=${modeByKey(mode).organic}`;
+    return `cm://route?sll=${pos.lat},${pos.lon}&saddr=${encodeURIComponent('Min position')}` +
+      `&dll=${find.lat},${find.lon}&daddr=${name}&type=${modeByKey(mode).comaps}`;
   }
-  return `om://map?v=1&ll=${find.lat},${find.lon}&n=${name}`;
+  return `cm://map?ll=${find.lat},${find.lon}&n=${name}`;
 }
 
 // OsmAnd for iOS (OsmAnd-iOS Sources/Helpers/DeepLinkManager/DeepLinkParser.swift):

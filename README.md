@@ -28,7 +28,7 @@ shown with their name and licence.
   coordinates, distance and direction from you, and the extra fields arter.dk
   has for the find. Blurred or uncertain locations are drawn as circles.
 - Route: draw a walking, cycling or driving route in the app
-  (openrouteservice), or hand off to Organic Maps or OsmAnd for turn-by-turn
+  (openrouteservice), or hand off to CoMaps or OsmAnd for turn-by-turn
   navigation.
 - List view sorted by red-list status (RE → CR → EN → VU → NT → DD → LC → NA →
   NE → unknown, newest first within each), newest or nearest. Filters for
@@ -118,7 +118,7 @@ repository are public.
 
 The key is stored only on your phone (`localStorage`) and sent only to the
 routing server. Until a key is set, the in-app route is hidden and the Route
-button offers Organic Maps and OsmAnd only.
+button offers CoMaps and OsmAnd only.
 
 Note: HeiGIT moved the API from `api.openrouteservice.org` (shut down
 2026-11-24) to `https://api.heigit.org/openrouteservice`. The app uses the new
@@ -134,9 +134,11 @@ its API differs.
 The Route button can also open two open-source navigation apps. The URL
 formats were taken from each app's own source code:
 
-- **Organic Maps** (`om://route?sll=…&saddr=…&dll=…&daddr=…&type=pedestrian|bicycle|vehicle`).
-  The route needs your position. Without it, the app opens Organic Maps
-  showing the find, and you start the route there.
+- **[CoMaps](https://www.comaps.app)** (`cm://route?sll=…&saddr=…&dll=…&daddr=…&type=pedestrian|bicycle|vehicle`).
+  The route needs your position. Without it, the app opens CoMaps showing
+  the find, and you start the route there. (CoMaps also answers Organic
+  Maps' `om://` links on iOS, but ignores the route in them, so the app uses
+  `cm://`.)
 - **OsmAnd** (`osmandmaps://navigate?lat=…&lon=…&title=…`). It starts
   navigation from your position using the profile selected in OsmAnd.
 
