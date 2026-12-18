@@ -5,7 +5,7 @@ A small personal web app (PWA) that shows the most recent species finds
 and filtered by Danish Red List status, with routes to each find.
 
 The name is an old Norse nickname for the fox, "the skulker"; the icon is a
-fox sniffing out a red find.
+fox with its nose to the ground.
 
 It runs at **https://find.shiffler.dk** and is meant to be added to an iPhone
 home screen. The app's interface is in Danish.
