@@ -73,6 +73,9 @@ a { color: var(--accent); }
 .topbar-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .topbar-row.sub { margin-top: 4px; min-height: 36px; flex-wrap: wrap; }
 .topbar-actions { display: flex; gap: 2px; }
+/* The fox-head logo at the left of the top bar, like Muninn's ravens; the view switch follows it. */
+.brand { width: 36px; height: 36px; flex: none; }
+.brand + .segmented { margin-right: auto; }
 
 .segmented {
   display: inline-flex;
@@ -90,6 +93,11 @@ a { color: var(--accent); }
   padding: 0 10px;
 }
 .segmented button[aria-selected="true"] { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / 0.15); }
+/* With the logo the top row is tight on narrow phones: slimmer view-switch buttons there. */
+@media (max-width: 400px) {
+  .topbar-row { gap: 6px; }
+  .segmented button { min-width: 0; padding: 0 7px; }
+}
 
 .icon-btn {
   position: relative;

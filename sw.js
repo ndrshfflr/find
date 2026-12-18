@@ -28,6 +28,7 @@ const SHELL = [
   'vendor/markercluster/leaflet.markercluster.js',
   'vendor/markercluster/MarkerCluster.css',
   'icons/icon-192.png',
+  'icons/logo.png',
   'icons/skolli-touch-icon-180.png',
 ];
 
@@ -45,14 +46,15 @@ self.addEventListener('activate', (event) => {
 
 // Stale-while-revalidate for our own files: answer from the cache at once and
 // refresh the cache in the background, so a new deploy shows up on next launch.
-// The page itself is network-first, and icons and the manifest are never
-// answered from the cache: iOS reads them when adding the app to the home
-// screen, and a stale copy there would give the phone the old icon.
+// The page itself is network-first, and icons (except the top-bar logo) and
+// the manifest are never answered from the cache: iOS reads them when adding
+// the app to the home screen, and a stale copy there would give the phone the
+// old icon.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (url.pathname.includes('/icons/') || url.pathname.endsWith('.webmanifest')) return;
+  if ((url.pathname.includes('/icons/') && !url.pathname.endsWith('/logo.png')) || url.pathname.endsWith('.webmanifest')) return;
 
   if (req.mode === 'navigate') {
     event.respondWith(
