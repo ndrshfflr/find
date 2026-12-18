@@ -1,0 +1,519 @@
+// App wiring: state, data loading and polling, views, filters and settings.
+import { fetchLiveRecords, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey } from './arterApi.js';
+import * as store from './storage.js';
+import * as fmt from './format.js';
+import { distanceM, LocationWatcher } from './geo.js';
+import {
+  SORTS, WINDOWS, RADII, RED_LISTED_KEYS, defaultFilters, applyFilters, sortFinds, isOnlyRedListed, isFiltered,
+} from './filters.js';
+import { FindMap } from './map.js';
+import { Sheet } from './sheet.js';
+import { DetailsView, Lightbox } from './details.js';
+import { FindList } from './list.js';
+import { fetchRoute, modeByKey, MODES, DEFAULT_ORS_URL } from './route.js';
+
+const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
+const $ = (sel) => document.querySelector(sel);
+const { esc } = fmt;
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+const prefs = {
+  view: store.load('view', 'map'),
+  sort: store.load('sort', 'redlist'),
+  filters: { ...defaultFilters(), ...store.load('filters', {}) },
+  layer: store.load('layer', 'osm'),
+  mapView: store.load('mapView', null),
+  legendOpen: store.load('legendOpen', true),
+  mode: store.load('mode', 'foot'),
+};
+if (!SORTS.some((s) => s.key === prefs.sort)) prefs.sort = 'redlist';
+if (!MODES.some((m) => m.key === prefs.mode)) prefs.mode = 'foot';
+
+const settings = {
+  orsKey: store.load('orsKey', ''),
+  orsUrl: store.load('orsUrl', ''),
+  orthoKey: store.load('orthoKey', ''),
+};
+
+const state = {
+  finds: [],
+  fetchedAt: null,
+  fromCache: false,
+  error: null,
+  loading: false,
+  selected: null,
+  route: null,
+};
+
+const savePref = (key) => store.save(key, prefs[key]);
+
+// ---------------------------------------------------------------------------
+// UI helpers
+// ---------------------------------------------------------------------------
+
+let toastTimer = null;
+function toast(html, ms = 4000) {
+  const el = $('#toast');
+  el.innerHTML = html;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, ms + (/<a /.test(html) ? 4000 : 0));
+}
+
+// Keep --topbar-h in sync so overlays can sit below the header.
+new ResizeObserver(([entry]) => {
+  document.documentElement.style.setProperty('--topbar-h', `${Math.ceil(entry.target.getBoundingClientRect().height)}px`);
+}).observe($('.topbar'));
+
+// ---------------------------------------------------------------------------
+// Location
+// ---------------------------------------------------------------------------
+
+let hadFix = false;
+let lastSortPos = null;
+const locator = new LocationWatcher((pos, locState) => {
+  map.setMyPosition(pos);
+  $('#btn-locate').classList.toggle('off', locState === 'denied' || locState === 'unavailable');
+  $('#radius-hint').hidden = !!pos;
+
+  const firstFix = pos && !hadFix;
+  hadFix = hadFix || !!pos;
+  if (firstFix) {
+    if (!map.userInteracted && !state.selected) map.centerOn(pos, 11);
+    details.refreshPosition();
+    update();
+    lastSortPos = pos;
+    return;
+  }
+  if (!pos) {
+    details.refreshPosition();
+    return;
+  }
+  // Moving: refresh distances; re-sort/re-filter only after ~100 m.
+  details.refreshPosition({ panel: false });
+  list.updateDistances();
+  const needsResort = prefs.sort === 'nearest' || prefs.filters.radiusKm != null;
+  if (needsResort && (!lastSortPos || distanceM(lastSortPos.lat, lastSortPos.lon, pos.lat, pos.lon) > 100)) {
+    lastSortPos = pos;
+    update();
+  }
+});
+
+const dist = (f) => {
+  const p = locator.position;
+  return p ? distanceM(p.lat, p.lon, f.lat, f.lon) : null;
+};
+
+// ---------------------------------------------------------------------------
+// Components
+// ---------------------------------------------------------------------------
+
+const map = new FindMap($('#map'), {
+  view: prefs.mapView,
+  layer: prefs.layer,
+  orthoKey: settings.orthoKey,
+  onSelect: (f) => selectFind(f),
+  onViewChange: (v) => { prefs.mapView = v; savePref('mapView'); },
+  onLayerChange: (key) => { prefs.layer = key; savePref('layer'); },
+});
+
+const sheet = new Sheet($('#sheet'), {
+  onStateChange: (s) => {
+    if (s === 'closed') {
+      details.clear();
+      if (!state.route) map.select(null);
+      state.selected = null;
+    }
+  },
+});
+
+const lightbox = new Lightbox($('#lightbox'));
+
+const details = new DetailsView({
+  body: $('#sheet-body'),
+  lightbox,
+  toast,
+  getPosition: () => locator.position,
+  getLocationState: () => locator.state,
+  getOrsKey: () => settings.orsKey,
+  getMode: () => prefs.mode,
+  setMode: (m) => { prefs.mode = m; savePref('mode'); },
+  onDetails: (find, d) => { if (state.selected?.id === find.id) map.drawUncertainty(find, d); },
+  onInAppRoute: (find, mode) => showInAppRoute(find, mode),
+  openSettings: () => openSettings(),
+});
+
+const list = new FindList({
+  el: $('#list'),
+  items: $('#list-items'),
+  empty: $('#list-empty'),
+  onSelect: (f) => selectFind(f, { fromList: true }),
+  onRefresh: () => refresh(),
+  dist,
+});
+
+// ---------------------------------------------------------------------------
+// Selection and routes
+// ---------------------------------------------------------------------------
+
+function selectFind(find, { fromList = false } = {}) {
+  if (!find) return;
+  state.selected = find;
+  sheet.open('peek');
+  details.show(find);
+  map.select(find, {
+    bottomInset: prefs.view === 'map' ? sheet.visibleHeight('peek') : 0,
+    zoomTo: fromList && prefs.view === 'map',
+  });
+}
+
+let routeAbort = null;
+async function showInAppRoute(find, mode) {
+  const pos = locator.position;
+  if (!pos) {
+    toast('Rute på kortet kræver adgang til din placering.');
+    return;
+  }
+  routeAbort?.abort();
+  routeAbort = new AbortController();
+  toast('Beregner rute…', 10000);
+  try {
+    const r = await fetchRoute({
+      baseUrl: settings.orsUrl, key: settings.orsKey, mode, from: pos, to: find, signal: routeAbort.signal,
+    });
+    $('#toast').hidden = true;
+    state.route = { find, mode, ...r };
+    setView('map');
+    sheet.close();
+    map.select(find);
+    map.showRoute(r.geojson, pos, find, 0);
+    $('#route-card-title').textContent = find.displayName;
+    $('#route-card-summary').textContent = `${modeByKey(mode).label} · ${fmt.distance(r.distance)} · ca. ${fmt.duration(r.duration)}`;
+    $('#route-card').hidden = false;
+    document.body.classList.add('has-route');
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    toast(esc(err.message || 'Kunne ikke beregne en rute.'), 6000);
+  }
+}
+
+function clearRoute() {
+  routeAbort?.abort();
+  state.route = null;
+  map.clearRoute();
+  $('#route-card').hidden = true;
+  document.body.classList.remove('has-route');
+  if (!state.selected) map.select(null);
+}
+
+$('#route-card-close').addEventListener('click', clearRoute);
+$('#route-card-details').addEventListener('click', () => { if (state.route) selectFind(state.route.find); });
+
+// ---------------------------------------------------------------------------
+// Data
+// ---------------------------------------------------------------------------
+
+function saveCache() {
+  store.save('cache', { fetchedAt: state.fetchedAt.toISOString(), finds: state.finds.map((f) => ({ ...f, redlist: f.redlist.key })) });
+}
+
+function restoreCache() {
+  const c = store.load('cache', null);
+  if (!c?.finds?.length) return false;
+  const date = (s) => (s ? new Date(s) : null);
+  state.finds = c.finds.map((f) => ({ ...f, redlist: redlistByKey(f.redlist), observedAt: date(f.observedAt), recordedAt: date(f.recordedAt) }));
+  state.fetchedAt = date(c.fetchedAt);
+  state.fromCache = true;
+  return true;
+}
+
+async function refresh() {
+  if (state.loading) return;
+  state.loading = true;
+  $('#btn-refresh').classList.add('spinning');
+  $('#btn-refresh').setAttribute('aria-busy', 'true');
+  renderBanner();
+  try {
+    state.finds = await fetchLiveRecords(LIVE_MAX_TAKE);
+    state.fetchedAt = new Date();
+    state.fromCache = false;
+    state.error = null;
+    saveCache();
+  } catch (err) {
+    state.error = err;
+    if (!state.finds.length) restoreCache();
+  } finally {
+    state.loading = false;
+    $('#btn-refresh').classList.remove('spinning');
+    $('#btn-refresh').removeAttribute('aria-busy');
+    update();
+  }
+}
+
+function renderBanner() {
+  const el = $('#banner');
+  const err = $('#map-error');
+  const at = state.fetchedAt ? `kl. ${fmt.clock(state.fetchedAt)}` : '';
+  let msg = '';
+  let warn = false;
+  if (state.error && state.finds.length) {
+    warn = true;
+    msg = !navigator.onLine || state.error.kind === 'network'
+      ? `Offline – data fra ${at}`
+      : `${state.error.message} Viser data fra ${at}.`;
+  } else if (!navigator.onLine && state.finds.length) {
+    warn = true;
+    msg = `Offline – data fra ${at}`;
+  } else if (state.fromCache && state.loading) {
+    msg = `Viser data fra ${at} – henter nye fund…`;
+  }
+  el.textContent = msg;
+  el.classList.toggle('warn', warn);
+  el.hidden = !msg;
+
+  const fatal = state.error && !state.finds.length;
+  err.hidden = !fatal;
+  if (fatal) {
+    $('#map-error-text').textContent = !navigator.onLine
+      ? 'Du er offline, og der er ingen gemte fund endnu.'
+      : `Kunne ikke hente fund fra arter.dk. ${state.error.message}`;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Rendering
+// ---------------------------------------------------------------------------
+
+function effectiveFilters() {
+  // The radius filter needs my position; without it, it is ignored.
+  return locator.position ? prefs.filters : { ...prefs.filters, radiusKm: null };
+}
+
+function update() {
+  const visible = applyFilters(state.finds, effectiveFilters(), dist);
+  const sorted = sortFinds(visible, prefs.sort === 'nearest' && !locator.position ? 'newest' : prefs.sort, dist);
+  map.setFinds(sorted);
+  list.render(sorted);
+  if (state.selected) map.select(state.selected);
+
+  const total = state.finds.length;
+  $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund` : 'Henter fund…';
+  $('#quick-redlisted').setAttribute('aria-pressed', String(isOnlyRedListed(prefs.filters)));
+  $('.dot-badge').hidden = !isFiltered(prefs.filters);
+  $('#list-sort-select').value = prefs.sort;
+  renderBanner();
+  if ($('#filters').open) renderFilterPanel();
+}
+
+function setView(view) {
+  prefs.view = view;
+  savePref('view');
+  document.body.dataset.view = view;
+  $('#list').hidden = view !== 'list';
+  $('#tab-map').setAttribute('aria-selected', String(view === 'map'));
+  $('#tab-list').setAttribute('aria-selected', String(view === 'list'));
+  if (view === 'map') map.invalidate();
+}
+
+$('#tab-map').addEventListener('click', () => setView('map'));
+$('#tab-list').addEventListener('click', () => setView('list'));
+$('#btn-refresh').addEventListener('click', () => refresh());
+$('#map-error-retry').addEventListener('click', () => refresh());
+$('#list-sort-select').addEventListener('change', (e) => {
+  prefs.sort = e.target.value;
+  savePref('sort');
+  update();
+  $('#list').scrollTop = 0;
+});
+
+$('#btn-locate').addEventListener('click', () => {
+  if (locator.position) {
+    map.centerOn(locator.position, Math.max(map.map.getZoom(), 14));
+  } else if (locator.state === 'denied') {
+    toast('Appen har ikke adgang til din placering. Tillad det i iOS: Indstillinger › Anonymitet & sikkerhed › Lokalitetstjenester › Safari-websteder (eller appen), og prøv igen.', 7000);
+    locator.retry();
+  } else if (locator.state === 'unavailable') {
+    toast('Din placering kan ikke findes lige nu.');
+    locator.retry();
+  } else {
+    toast('Finder din placering…');
+    locator.start();
+  }
+});
+
+// Legend
+function renderLegend() {
+  const items = REDLIST.filter((r) => r.redListed || ['DD', 'LC'].includes(r.key))
+    .map((r) => `<li><span class="swatch${r.redListed ? ' big' : ''}" style="background:${r.color}"></span>${esc(r.code)} ${esc(r.da)}</li>`);
+  items.push(`<li><span class="swatch" style="background:${REDLIST.at(-1).color}"></span>NA, NE, ukendt</li>`);
+  $('#legend-body').innerHTML = items.join('');
+  $('#legend-body').hidden = !prefs.legendOpen;
+  $('#legend-toggle').setAttribute('aria-expanded', String(prefs.legendOpen));
+}
+$('#legend-toggle').addEventListener('click', () => {
+  prefs.legendOpen = !prefs.legendOpen;
+  savePref('legendOpen');
+  renderLegend();
+});
+
+// ---------------------------------------------------------------------------
+// Filters panel
+// ---------------------------------------------------------------------------
+
+function setFilters(patch) {
+  prefs.filters = { ...prefs.filters, ...patch };
+  savePref('filters');
+  update();
+}
+
+const chip = (attrs, label, on, role = null) =>
+  `<button type="button" class="chip" ${role ? `role="${role}" aria-checked="${on}"` : `aria-pressed="${on}"`} ${attrs}>${label}</button>`;
+
+function renderFilterPanel() {
+  const f = prefs.filters;
+  $('#sort-chips').innerHTML = SORTS.map((s) => chip(`data-sort="${s.key}"`, esc(s.label), prefs.sort === s.key, 'radio')).join('');
+
+  const counts = new Map();
+  state.finds.forEach((x) => counts.set(x.redlist.key, (counts.get(x.redlist.key) ?? 0) + 1));
+  $('#redlist-chips').innerHTML = REDLIST.map((r) => chip(
+    `data-redlist="${r.key}"`,
+    `<span class="swatch" style="background:${r.color}"></span>${esc(r.code === '–' ? 'Ukendt' : `${r.code} ${r.da}`)} <span aria-label="${counts.get(r.key) ?? 0} fund">(${counts.get(r.key) ?? 0})</span>`,
+    f.redlist.includes(r.key),
+  )).join('');
+  $('[data-preset="redlisted"]').setAttribute('aria-pressed', String(isOnlyRedListed(f)));
+  $('[data-preset="all-redlist"]').setAttribute('aria-pressed', String(f.redlist.length === 0));
+
+  const groupCounts = new Map();
+  state.finds.forEach((x) => groupCounts.set(x.group, (groupCounts.get(x.group) ?? 0) + 1));
+  $('#group-chips').innerHTML = Object.entries(SPECIES_GROUPS)
+    .filter(([id]) => groupCounts.has(Number(id)) || f.groups.includes(Number(id)))
+    .map(([id, name]) => chip(`data-group="${id}"`, `${esc(name)} (${groupCounts.get(Number(id)) ?? 0})`, f.groups.includes(Number(id))))
+    .join('');
+
+  $('#window-chips').innerHTML = WINDOWS.map((w) => chip(`data-window="${w.key}"`, esc(w.label), f.window === w.key, 'radio')).join('');
+  $('#radius-chips').innerHTML = RADII.map((km) => chip(`data-radius="${km ?? ''}"`, km == null ? 'Alle' : `${km} km`, f.radiusKm === km, 'radio')).join('');
+  $('#radius-hint').hidden = !!locator.position;
+}
+
+$('#btn-filters').addEventListener('click', () => {
+  renderFilterPanel();
+  $('#filters').showModal();
+});
+
+$('#filters').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b || b.type === 'submit') return;
+  const f = prefs.filters;
+  if (b.dataset.sort) {
+    prefs.sort = b.dataset.sort;
+    savePref('sort');
+    update();
+  } else if (b.dataset.redlist) {
+    const k = b.dataset.redlist;
+    setFilters({ redlist: f.redlist.includes(k) ? f.redlist.filter((x) => x !== k) : [...f.redlist, k] });
+  } else if (b.dataset.preset === 'redlisted') {
+    setFilters({ redlist: [...RED_LISTED_KEYS] });
+  } else if (b.dataset.preset === 'all-redlist') {
+    setFilters({ redlist: [] });
+  } else if (b.dataset.group) {
+    const g = Number(b.dataset.group);
+    setFilters({ groups: f.groups.includes(g) ? f.groups.filter((x) => x !== g) : [...f.groups, g] });
+  } else if (b.dataset.window) {
+    setFilters({ window: b.dataset.window });
+  } else if ('radius' in b.dataset) {
+    setFilters({ radiusKm: b.dataset.radius === '' ? null : Number(b.dataset.radius) });
+    if (!locator.position) locator.start();
+  } else if (b.id === 'filters-reset') {
+    prefs.filters = defaultFilters();
+    savePref('filters');
+    update();
+  } else {
+    return;
+  }
+  renderFilterPanel();
+});
+
+$('#quick-redlisted').addEventListener('click', () => {
+  setFilters({ redlist: isOnlyRedListed(prefs.filters) ? [] : [...RED_LISTED_KEYS] });
+});
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+function openSettings() {
+  $('#ors-key').value = settings.orsKey;
+  $('#ors-url').value = settings.orsUrl;
+  $('#ors-url').placeholder = DEFAULT_ORS_URL;
+  $('#ortho-key').value = settings.orthoKey;
+  $('#settings').showModal();
+}
+$('#btn-settings').addEventListener('click', openSettings);
+
+$('#settings').addEventListener('close', () => {
+  if ($('#settings').returnValue !== 'save') return;
+  const orthoBefore = settings.orthoKey;
+  settings.orsKey = $('#ors-key').value.trim();
+  settings.orsUrl = $('#ors-url').value.trim();
+  settings.orthoKey = $('#ortho-key').value.trim();
+  Object.entries(settings).forEach(([k, v]) => (v ? store.save(k, v) : store.remove(k)));
+  if (settings.orthoKey !== orthoBefore) map.setOrthoKey(settings.orthoKey);
+  details.refreshPosition();
+  toast('Indstillinger gemt');
+});
+// Reset returnValue so closing with Escape does not count as "save".
+$('#settings').addEventListener('cancel', () => { $('#settings').returnValue = ''; });
+$('#btn-settings').addEventListener('click', () => { $('#settings').returnValue = ''; }, { capture: true });
+
+$('#settings-clear').addEventListener('click', () => {
+  if (!window.confirm('Slette nøgler, filtre og gemte fund på denne telefon?')) return;
+  store.clearAll();
+  window.location.reload();
+});
+
+// ---------------------------------------------------------------------------
+// Lifecycle: poll only while visible
+// ---------------------------------------------------------------------------
+
+let pollTimer = null;
+function startPolling() {
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => refresh(), POLL_MS);
+}
+function stopPolling() {
+  clearInterval(pollTimer);
+  pollTimer = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    locator.start();
+    if (!state.fetchedAt || Date.now() - state.fetchedAt.getTime() >= POLL_MS || state.error) refresh();
+    startPolling();
+  } else {
+    stopPolling();
+    locator.stop();
+  }
+});
+window.addEventListener('online', () => refresh());
+window.addEventListener('offline', () => renderBanner());
+
+// ---------------------------------------------------------------------------
+// Start
+// ---------------------------------------------------------------------------
+
+renderLegend();
+setView(prefs.view);
+if (restoreCache()) update();
+refresh();
+startPolling();
+locator.start();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* app works without it */ });
+  });
+}
