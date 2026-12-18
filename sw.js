@@ -28,7 +28,7 @@ const SHELL = [
   'vendor/markercluster/leaflet.markercluster.js',
   'vendor/markercluster/MarkerCluster.css',
   'icons/icon-192.png',
-  'icons/apple-touch-icon.png',
+  'icons/skolli-touch-icon-180.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -45,16 +45,32 @@ self.addEventListener('activate', (event) => {
 
 // Stale-while-revalidate for our own files: answer from the cache at once and
 // refresh the cache in the background, so a new deploy shows up on next launch.
+// The page itself is network-first, and icons and the manifest are never
+// answered from the cache: iOS reads them when adding the app to the home
+// screen, and a stale copy there would give the phone the old icon.
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.includes('/icons/') || url.pathname.endsWith('.webmanifest')) return;
 
-  const key = req.mode === 'navigate' ? 'index.html' : url.pathname.replace(/^\//, '') || 'index.html';
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch('index.html')
+        .then(async (res) => {
+          if (res.ok) await caches.open(CACHE).then((c) => c.put('index.html', res.clone()));
+          return res;
+        })
+        .catch(async () => (await caches.match('index.html')) ?? new Response('Offline', { status: 503, statusText: 'Offline' })),
+    );
+    return;
+  }
+
+  const key = url.pathname.replace(/^\//, '') || 'index.html';
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(key, { ignoreSearch: true });
-      const network = fetch(req.mode === 'navigate' ? 'index.html' : req)
+      const network = fetch(req)
         .then((res) => {
           if (res.ok) cache.put(key, res.clone());
           return res;
