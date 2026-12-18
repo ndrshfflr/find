@@ -31,7 +31,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir _site
-          cp -r index.html manifest.webmanifest sw.js CNAME css js icons vendor _site/
+          cp -r index.html manifest.webmanifest sw.js CNAME apple-touch-icon.png apple-touch-icon-precomposed.png css js icons vendor _site/
           sed -i "s/fund-shell-v1/fund-shell-${GITHUB_SHA::8}/" _site/sw.js
 
       - uses: actions/upload-pages-artifact@v5
