@@ -1,7 +1,17 @@
 # Plan: push notifications for favourite species
 
-Status: **planned, not started** (written 2026-12-19, narrowed to favourites
-and decided the same day). Nothing here is built yet.
+Status: **planned; the iPhone side is tested** (written 2026-12-19, narrowed
+to favourites and decided the same day). The server is not built yet.
+
+**Tested 2026-12-19 on the user's iPhone:** `sw.js` shows pushed
+notifications and opens their link on tap, and Settings has a "Push-beskeder
+(test)" section (`js/pushTest.js`) that subscribes with a **test** VAPID key
+and shows the subscription. A notification sent by hand from pan with
+`web-push` 4.0.0 (`~/.local/share/skolli-push-test/send.js`, private test key
+in `vapid.json` there, never in the repo) was accepted by Apple (HTTP 201),
+arrived, and opened `/?find=<id>` on tap. When the real server is built, it
+gets its own key pair, the test section becomes the real "Push-beskeder"
+section, and the phone subscribes again.
 
 ## Decisions (2026-12-19)
 
