@@ -33,10 +33,12 @@ export class PushTest {
     if (new URLSearchParams(window.location.search).has('pushtest')) store.save(FLAG, true);
     els.fieldset.hidden = !store.load(FLAG, false);
 
+    // pointerup, not click: iOS turns quick taps into double-taps (zoom) and
+    // drops the click for every second one.
     let taps = [];
-    els.logo.addEventListener('click', () => {
+    els.logo.addEventListener('pointerup', () => {
       const now = Date.now();
-      taps = [...taps.filter((t) => now - t < 2000), now];
+      taps = [...taps.filter((t) => now - t < 3000), now];
       if (taps.length < 5) return;
       taps = [];
       const on = !store.load(FLAG, false);
