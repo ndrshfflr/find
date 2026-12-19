@@ -12,6 +12,7 @@ export const WINDOWS = [
   { key: '1', label: 'Seneste time', hours: 1 },
   { key: '6', label: '6 timer', hours: 6 },
   { key: '24', label: '24 timer', hours: 24 },
+  { key: 'since', label: 'Siden sidst', hours: null }, // reported since the previous visit
 ];
 
 export const RADII = [null, 2, 5, 10, 25, 50];
@@ -33,8 +34,11 @@ export function isFiltered(filters) {
     || filters.favOnly;
 }
 
-/** dist: (find) => metres or null; isFav: (find) => true for a favourite species */
-export function applyFilters(finds, filters, dist, isFav, now = Date.now()) {
+/**
+ * dist: (find) => metres or null; isFav: (find) => true for a favourite
+ * species; isUnseen: (find) => true if reported since the previous visit.
+ */
+export function applyFilters(finds, filters, { dist, isFav, isUnseen }, now = Date.now()) {
   const red = filters.redlist.length ? new Set(filters.redlist) : null;
   const groups = filters.groups.length ? new Set(filters.groups) : null;
   const hours = WINDOWS.find((w) => w.key === filters.window)?.hours ?? null;
@@ -42,6 +46,7 @@ export function applyFilters(finds, filters, dist, isFav, now = Date.now()) {
   const maxM = filters.radiusKm != null ? filters.radiusKm * 1000 : null;
   return finds.filter((f) => {
     if (filters.favOnly && !isFav(f)) return false;
+    if (filters.window === 'since' && !isUnseen(f)) return false;
     if (red && !red.has(f.redlist.key)) return false;
     if (groups && !groups.has(f.group)) return false;
     if (since != null && !(findTime(f)?.getTime() >= since)) return false;

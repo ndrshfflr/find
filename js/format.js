@@ -24,6 +24,17 @@ export function dateTime(d) {
 /** "12.34" in Danish time. */
 export const clock = (d) => (d ? timeFmt.format(d) : '–');
 
+const dayFmt = new Intl.DateTimeFormat('da-DK', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** "kl. 18.40" today, "i går kl. 18.40", otherwise "17. dec. 18.40". */
+export function when(d, now = new Date()) {
+  if (!d) return '';
+  const day = (x) => dayFmt.format(x);
+  if (day(d) === day(now)) return `kl. ${clock(d)}`;
+  if (day(d) === day(new Date(now.getTime() - 864e5))) return `i går kl. ${clock(d)}`;
+  return dateTime(d);
+}
+
 /** "for 3 timer siden", "for 5 minutter siden", "lige nu". */
 export function relative(d, now = Date.now()) {
   if (!d) return '';

@@ -16,6 +16,7 @@ const SHELL = [
   'js/filters.js',
   'js/format.js',
   'js/geo.js',
+  'js/lastVisit.js',
   'js/list.js',
   'js/map.js',
   'js/route.js',

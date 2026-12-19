@@ -1,6 +1,6 @@
 // App wiring: state, data loading and polling, views, filters and settings.
 import {
-  fetchLiveRecords, searchRecentRecords, searchSpecies, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey,
+  fetchLiveRecords, searchRecentRecords, searchSpecies, fetchFind, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey,
 } from './arterApi.js';
 import * as store from './storage.js';
 import * as fmt from './format.js';
@@ -18,10 +18,12 @@ import {
 } from './alerts.js';
 import { SavedFinds } from './saved.js';
 import { Favourites, speciesKey } from './favourites.js';
+import { LastVisit } from './lastVisit.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
 const WEEK_REFRESH_MS = 15 * 60 * 1000; // the 7-day search is repeated at most every 15 minutes
 const WEEK_DAYS = 7;
+const GAP_MAX_DAYS = 30; // "since last time" looks back at most this far
 const $ = (sel) => document.querySelector(sel);
 const { esc } = fmt;
 
@@ -67,7 +69,14 @@ const state = {
     favFinds: [], favTotal: 0, favFetchedAt: null, favKey: '',
     error: null, loading: false,
   },
+  // Finds reported since the previous visit that are older than the live feed
+  // reaches (red-listed and favourites only), fetched when away for long.
+  gap: { finds: [], forMaxId: null, truncated: false, error: null, loading: false },
+  sinceHidden: false, // the "new since last time" card was closed for this visit
 };
+
+const lastVisit = new LastVisit();
+const isUnseen = (f) => lastVisit.isNew(f);
 
 const savePref = (key) => store.save(key, prefs[key]);
 
@@ -140,6 +149,7 @@ const map = new FindMap($('#map'), {
   onSelect: (f) => selectFind(f),
   isNew: (id) => alerts.isNew(id),
   isFav: (f) => favourites.matches(f),
+  isUnseen: (f) => isUnseen(f),
   onViewChange: (v) => { prefs.mapView = v; savePref('mapView'); },
   onLayerChange: (key) => { prefs.layer = key; savePref('layer'); },
 });
@@ -201,6 +211,7 @@ const list = new FindList({
   dist,
   isNew: (id) => alerts.isNew(id),
   isFav,
+  isUnseen,
 });
 
 const alerts = new NewFindAlerts({
@@ -226,6 +237,41 @@ function selectFind(find, { fromList = false } = {}) {
     bottomInset: prefs.view === 'map' ? sheet.visibleHeight('peek') : 0,
     zoomTo: fromList && prefs.view === 'map',
   });
+}
+
+/**
+ * Open the find in a link: https://find.shiffler.dk/?find=<record id>, e.g.
+ * from a notification. Finds no longer in the feed are fetched from arter.dk.
+ */
+async function openLinkedFind() {
+  const params = new URLSearchParams(window.location.search);
+  const id = Number(params.get('find'));
+  if (!params.has('find')) return;
+  // Drop it from the address, so a reload does not open it again.
+  params.delete('find');
+  const query = params.toString();
+  window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  if (!Number.isSafeInteger(id) || id <= 0) return;
+
+  const known = withGap(sourceFinds()).find((f) => f.id === id) ?? saved.finds().find((f) => f.id === id);
+  if (known) {
+    selectFind(known, { fromList: true });
+    return;
+  }
+  try {
+    const find = await fetchFind(id);
+    // The record endpoint has no red-list status: take the species' status.
+    if (find.scientificName) {
+      const species = await searchSpecies(find.scientificName).catch(() => []);
+      const hit = species.find((t) => speciesKey(t.scientificName) === speciesKey(find.scientificName));
+      if (hit) find.redlist = hit.redlist;
+    }
+    selectFind(find, { fromList: true });
+  } catch (err) {
+    toast(/ 404\b/.test(err.message)
+      ? 'Fundet findes ikke på arter.dk (længere).'
+      : `Kunne ikke åbne fundet: ${esc(err.message || 'ukendt fejl')}`, 6000);
+  }
 }
 
 let routeAbort = null;
@@ -300,6 +346,7 @@ async function refresh({ manual = false } = {}) {
     state.fromCache = false;
     state.error = null;
     saveCache();
+    lastVisit.saw(state.finds);
     alerts.check(state.finds, { redlistKm: settings.alertKm, favKm: settings.favAlertKm });
   } catch (err) {
     state.error = err;
@@ -311,6 +358,7 @@ async function refresh({ manual = false } = {}) {
     update();
   }
   if (prefs.source === 'week') refreshWeek({ force: manual });
+  refreshGap();
 }
 
 /** Red-list values searched in 7-day mode: the selected categories, or RE–NT. */
@@ -379,15 +427,67 @@ async function refreshWeek({ force = false } = {}) {
   update();
 }
 
-/** The finds currently in play: the live feed, or live + the 7-day searches
- * (the searched red-list categories, plus every find of a favourite species). */
-function dataset() {
+/** The finds in the live feed or the 7-day searches (the searched red-list
+ * categories, plus every find of a favourite species). */
+function sourceFinds() {
   if (prefs.source !== 'week') return state.finds;
   const keys = new Set(weekRedlistKeys());
   const byId = new Map([...state.week.finds, ...state.week.favFinds].map((f) => [f.id, f]));
   // Add the last day from the live feed (the search lags); the live copy wins.
   state.finds.filter((f) => keys.has(f.redlist.key) || isFav(f)).forEach((f) => byId.set(f.id, f));
   return [...byId.values()];
+}
+
+/** sourceFinds() plus the finds from while I was away that are too old for it. */
+function withGap(finds) {
+  if (!state.gap.finds.length) return finds;
+  const byId = new Map(state.gap.finds.map((f) => [f.id, f]));
+  finds.forEach((f) => byId.set(f.id, f));
+  return [...byId.values()];
+}
+
+/** The finds currently in play; "Siden sidst" adds the ones from while I was away. */
+function dataset() {
+  const finds = sourceFinds();
+  return prefs.filters.window === 'since' ? withGap(finds) : finds;
+}
+
+/**
+ * When I was away longer than the live feed reaches (~250 finds), search by
+ * report date for the red-listed finds and the favourites reported since the
+ * previous visit. Common species from that gap are left out: there can be
+ * thousands.
+ */
+async function refreshGap() {
+  const b = lastVisit.baseline;
+  const g = state.gap;
+  if (!b || !state.finds.length || state.fromCache) return;
+  const oldestLive = Math.min(...state.finds.map((f) => f.id));
+  if (oldestLive <= b.maxId + 1) {
+    Object.assign(g, { finds: [], forMaxId: b.maxId, truncated: false, error: null });
+    return;
+  }
+  if (g.forMaxId === b.maxId && !g.error) return; // done, or under way, for this baseline
+  Object.assign(g, { forMaxId: b.maxId, loading: true, error: null });
+  update();
+  const days = Math.min(GAP_MAX_DAYS, Math.ceil((Date.now() - b.at.getTime()) / 864e5) + 1);
+  try {
+    const ids = await favouriteTaxonIds();
+    const [red, fav] = await Promise.all([
+      searchRecentRecords({ days, byReported: true, redlistValues: RED_LISTED_KEYS.map((k) => redlistByKey(k).value) }),
+      ids.length ? searchRecentRecords({ days, byReported: true, taxonIds: ids }) : { finds: [], total: 0 },
+    ]);
+    if (lastVisit.baseline !== b) return; // a new visit started meanwhile
+    // Newest first: if a page is full and its last find is still new, more are missing.
+    const cut = (r) => r.finds.length < r.total && r.finds.at(-1)?.id > b.maxId;
+    const byId = new Map([...red.finds, ...fav.finds].filter((f) => f.id > b.maxId).map((f) => [f.id, f]));
+    Object.assign(g, { finds: [...byId.values()], truncated: cut(red) || cut(fav) });
+  } catch (err) {
+    if (lastVisit.baseline === b) g.error = err;
+  } finally {
+    if (lastVisit.baseline === b) g.loading = false;
+  }
+  update();
 }
 
 function renderBanner() {
@@ -447,9 +547,43 @@ function effectiveFilters() {
   return f;
 }
 
+// "23 nye fund siden i går kl. 18.40 · 3 af favoritarter  [Vis]  [×]"
+function renderSince() {
+  const el = $('#since');
+  const b = lastVisit.baseline;
+  const on = prefs.filters.window === 'since';
+  const fresh = b ? withGap(sourceFinds()).filter(isUnseen) : [];
+  if (!b || prefs.view === 'saved' || (state.sinceHidden && !on) || (!fresh.length && !on && !state.gap.loading)) {
+    el.hidden = true;
+    return;
+  }
+  const g = state.gap;
+  const favCount = fresh.filter(isFav).length;
+  const parts = [`${fresh.length} ${fresh.length === 1 ? 'nyt' : 'nye'} siden ${fmt.when(b.at)}`];
+  if (favCount) parts.push(`♥ ${favCount}`);
+  // Finds older than the live feed come from the gap search (see refreshGap).
+  if (g.loading) parts.push('henter ældre…');
+  else if (g.error) parts.push('ældre kunne ikke hentes');
+  else if (g.truncated) parts.push('ældre: kun de nyeste rødlistede og ♥');
+  else if (g.finds.length) parts.push('ældre: kun rødlistede og ♥');
+  $('#since-text').textContent = parts.join(' · ');
+  $('#since-show').textContent = on ? 'Vis alle' : 'Vis';
+  el.hidden = false;
+}
+
+$('#since-show').addEventListener('click', () => {
+  setFilters({ window: prefs.filters.window === 'since' ? 'all' : 'since' });
+  if (prefs.view === 'list') $('#list').scrollTop = 0;
+});
+$('#since-close').addEventListener('click', () => {
+  state.sinceHidden = true;
+  if (prefs.filters.window === 'since') setFilters({ window: 'all' });
+  else renderSince();
+});
+
 function update() {
   const all = dataset();
-  const visible = applyFilters(all, effectiveFilters(), dist, isFav);
+  const visible = applyFilters(all, effectiveFilters(), { dist, isFav, isUnseen });
   const sorted = sortFinds(visible, prefs.sort === 'nearest' && !locator.position ? 'newest' : prefs.sort, dist);
   map.setFinds(sorted);
   if (state.selected) map.select(state.selected);
@@ -461,7 +595,9 @@ function update() {
     $('#counter').textContent = saved.count === 1 ? '1 gemt fund' : `${saved.count} gemte fund`;
   } else {
     list.render(sorted);
-    $('#list-empty').textContent = 'Ingen fund passer til filtrene.';
+    $('#list-empty').textContent = prefs.filters.window === 'since' && !lastVisit.baseline
+      ? 'Første gang: fra næste besøg vises de fund, der er kommet til siden sidst.'
+      : 'Ingen fund passer til filtrene.';
     const span = prefs.source === 'week' ? ` · ${WEEK_DAYS} dage` : '';
     $('#counter').textContent = total || !state.loading ? `${visible.length} af ${total} fund${span}` : 'Henter fund…';
   }
@@ -470,6 +606,7 @@ function update() {
   $('.dot-badge').hidden = !isFiltered(prefs.filters);
   $('#list-sort-select').value = prefs.sort;
   renderBanner();
+  renderSince();
   if ($('#filters').open) renderFilterPanel();
 }
 
@@ -802,14 +939,22 @@ function stopPolling() {
 
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    // Back in the foreground: a new visit, measured against the one that ended.
+    lastVisit.start();
+    lastVisit.saw(state.finds);
+    state.sinceHidden = false;
+    state.gap = { finds: [], forMaxId: null, truncated: false, error: null, loading: false };
+    update();
     locator.start();
     if (!state.fetchedAt || Date.now() - state.fetchedAt.getTime() >= POLL_MS || state.error) refresh();
     startPolling();
   } else {
+    lastVisit.end();
     stopPolling();
     locator.stop();
   }
 });
+window.addEventListener('pagehide', () => lastVisit.end());
 window.addEventListener('online', () => refresh());
 window.addEventListener('offline', () => renderBanner());
 
@@ -822,6 +967,7 @@ document.body.dataset.source = prefs.source;
 setView(prefs.view);
 if (restoreCache()) update();
 refresh();
+openLinkedFind();
 startPolling();
 locator.start();
 

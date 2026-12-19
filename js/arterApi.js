@@ -197,16 +197,19 @@ const SEARCH_MAX_TAKE = 500; // the search endpoint accepts at least 500 per pag
  * Finds from the last `days` days with the given red-list values and/or of
  * the given taxa (and their subspecies), newest first, via the website's
  * search (GET /Records/search-record-list). Several values of one kind are
- * combined with OR, the two kinds with AND. Its index lags the live feed by
+ * combined with OR, the two kinds with AND. `byReported` counts the days by
+ * report date instead of observation date. Its index lags the live feed by
  * about a day. Returns { finds, total } where total may exceed finds.length.
  */
-export async function searchRecentRecords({ days = 7, redlistValues = [], taxonIds = [], take = SEARCH_MAX_TAKE } = {}, opts) {
+export async function searchRecentRecords({
+  days = 7, redlistValues = [], taxonIds = [], byReported = false, take = SEARCH_MAX_TAKE,
+} = {}, opts) {
   const params = new URLSearchParams({
     resultMode: '3',
     includeDescendantTaxons: 'true',
     includeTotalResultCount: 'true',
     orderBy: '1', // newest first
-    periodFilterField: '1', // observation date
+    periodFilterField: byReported ? '2' : '1', // 1 = observation date, 2 = report date
     periodFilterMode: '1', // the last `days` days
     days: String(days),
     enforceMapFilter: 'false',
@@ -254,21 +257,35 @@ export async function searchSpecies(query, opts) {
     });
 }
 
-const detailsCache = new Map(); // recordId -> Promise<details>
+const recordCache = new Map(); // recordId -> Promise<raw record>
 
-/** Details for one find, cached in memory for the session. */
-export function fetchRecordDetails(recordId) {
-  if (!detailsCache.has(recordId)) {
+/** One record from GET /Records/{id}, cached in memory for the session. */
+function fetchRecord(recordId) {
+  if (!recordCache.has(recordId)) {
     const p = getJson(`${API_BASE}/Records/${encodeURIComponent(recordId)}`).then((raw) => {
       if (!raw || typeof raw !== 'object' || raw.id == null) {
         throw new ArterApiError('Formatet på arter.dk’s funddetaljer er ændret.', { kind: 'shape' });
       }
-      return mapDetails(raw);
+      return raw;
     });
-    p.catch(() => detailsCache.delete(recordId)); // let a later open retry
-    detailsCache.set(recordId, p);
+    p.catch(() => recordCache.delete(recordId)); // let a later open retry
+    recordCache.set(recordId, p);
   }
-  return detailsCache.get(recordId);
+  return recordCache.get(recordId);
+}
+
+/** Details for one find. */
+export const fetchRecordDetails = (recordId) => fetchRecord(recordId).then(mapDetails);
+
+/**
+ * One find by its record id, as the same find object as the live feed, for
+ * links to a find (?find=…). The record endpoint has no red-list status, so
+ * it comes back as unknown.
+ */
+export async function fetchFind(recordId) {
+  const find = mapSearchRecord(await fetchRecord(recordId));
+  if (!find) throw new ArterApiError('Fundet har ingen position.', { kind: 'shape' });
+  return find;
 }
 
 // ---------------------------------------------------------------------------

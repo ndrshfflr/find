@@ -647,6 +647,28 @@ body.has-route .leaflet-top { top: calc(var(--topbar-h) + 72px); }
 @media (prefers-reduced-motion: reduce) {
   .find-marker.new, .find-cluster.new { animation: none; box-shadow: 0 0 0 4px var(--c), 0 0 0 6px var(--text); }
 }
+/* New since the previous visit: an outlined tag and a dot on the marker. */
+.since-card {
+  margin: 6px 0 2px;
+  display: flex; align-items: center; gap: 6px;
+  padding: 2px 2px 2px 12px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.since-text { flex: 1; min-width: 0; margin: 0; font-size: 0.9rem; }
+.since-card .btn { flex: none; }
+.unseen-tag {
+  font-size: 0.75rem; font-weight: 800;
+  padding: 0 5px; border-radius: 6px;
+  border: 1.5px solid var(--text); color: var(--text);
+}
+.find-marker.unseen::after {
+  content: "";
+  position: absolute; left: -4px; top: -4px;
+  width: 9px; height: 9px; border-radius: 50%;
+  background: var(--text);
+  border: 2px solid var(--bg);
+}
 .new-tag {
   font-size: 0.75rem; font-weight: 800;
   padding: 0 6px; border-radius: 6px;

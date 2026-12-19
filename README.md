@@ -54,6 +54,19 @@ shown with their name and licence.
   favoritarter" chip. Finds are matched on the scientific name, and a
   favourite species also matches its subspecies. The list is stored only on
   the phone.
+- **New since last time:** when you open the app, a card says how many finds
+  were reported since your previous visit ("23 nye siden i går kl. 18.40 ·
+  ♥ 3"). "Vis" shows only those (also under Tidsrum › "Siden sidst" in the
+  filters); they get an outlined "Ny" in the list and a dot on the map. A
+  visit counts once the app has been open for 20 seconds, so a quick
+  accidental open does not use them up. arter.dk record ids only grow, so
+  the app just remembers the highest id seen. If you were away longer than
+  the live feed reaches (about 20 hours), the red-listed and favourite finds
+  from the gap are fetched from the search by report date (up to 30 days
+  back); common species from the gap are left out.
+- **Links to a find:** `https://find.shiffler.dk/?find=<record id>` opens
+  that find, also when it is no longer in the live feed (its red-list status
+  is then taken from the species).
 - Works offline with the last fetched finds ("Offline – data fra kl. …").
   Refreshes every 2 minutes while the app is open, plus a refresh button and
   pull-to-refresh in the list. No polling in the background.
@@ -85,9 +98,10 @@ permission) to the URL; this only works on localhost.
 | `js/alerts.js` | Alert for new red-listed finds near you |
 | `js/saved.js` | Saved finds (localStorage) |
 | `js/favourites.js` | Favourite species (localStorage) and matching finds to them |
+| `js/lastVisit.js` | "New since last time": the previous visit's highest record id |
 | `js/route.js` | openrouteservice and navigation-app links |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: service worker, manifest, icons |
-| `docs/push-notifications-plan.md` | Plan for push notifications (not built yet); not published on the site |
+| `docs/push-notifications-plan.md` | Plan for push notifications for favourite species (not built yet); not published on the site |
 | `vendor/` | Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (BSD-2 / MIT), vendored so the app needs no CDN |
 
 ## arter.dk endpoints
@@ -98,11 +112,13 @@ origin (`Access-Control-Allow-Origin: *`), so no backend is needed.
 
 - `GET https://arter.dk/api/live-records?take=250`: newest finds (max 250).
 - `GET https://arter.dk/api/Records/{recordId}`: details for one find, fetched
-  only when a find is opened, then cached in memory.
+  only when a find is opened (or linked with `?find=`), then cached in
+  memory. Its `redlistStatus` is null.
 - `GET https://arter.dk/api/Records/search-record-list?…`: the website's
   search, used for "7 dage" (it is a GET with query parameters, not a POST).
   The app sends `periodFilterMode=1&days=7&periodFilterField=1` (last 7 days
-  by observation date), `orderBy=1` (newest first), `take=500` and one
+  by observation date; `periodFilterField=2` counts by report date, used for
+  "new since last time"), `orderBy=1` (newest first), `take=500` and one
   `redListStatus=` per category. A second search sends one `taxaIds=` per
   favourite species instead (with `includeDescendantTaxons=true`, so
   subspecies count). Several values of one parameter are OR'ed; different

@@ -17,11 +17,12 @@ const orthoUrl = (key) =>
 // A small heart on the marker's corner marks a favourite species.
 const FAV_PIN = '<svg class="fav-pin" aria-hidden="true"><use href="#i-heart"/></svg>';
 
-function markerIcon(find, selected, isNew, isFav) {
+/** isNew: a pulsing alert; unseen: reported since the previous visit (a dot). */
+function markerIcon(find, { selected, isNew, isFav, unseen }) {
   const r = find.redlist;
   const big = r.redListed;
   const size = big ? 28 : isFav ? 22 : 18;
-  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}${isNew ? ' new' : ''}${isFav ? ' fav' : ''}`;
+  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}${isNew ? ' new' : ''}${isFav ? ' fav' : ''}${unseen ? ' unseen' : ''}`;
   return L.divIcon({
     className: '',
     html: `<div class="${cls}" style="--c:${r.color};--ink:${r.ink};width:${size}px;height:${size}px">${big ? r.code : ''}${isFav ? FAV_PIN : ''}</div>`,
@@ -51,10 +52,14 @@ function clusterIcon(cluster, isNew, isFav) {
 }
 
 export class FindMap {
-  constructor(el, { view, layer, orthoKey, onSelect, onViewChange, onLayerChange, isNew = () => false, isFav = () => false }) {
+  constructor(el, {
+    view, layer, orthoKey, onSelect, onViewChange, onLayerChange,
+    isNew = () => false, isFav = () => false, isUnseen = () => false,
+  }) {
     this.onSelect = onSelect;
     this.isNew = isNew;
     this.isFav = isFav;
+    this.isUnseen = isUnseen;
     this.onViewChange = onViewChange;
     this.onLayerChange = onLayerChange;
     this.markers = new Map(); // find id -> marker
@@ -141,7 +146,7 @@ export class FindMap {
     const list = finds.map((f) => {
       const fav = this.isFav(f);
       const m = L.marker([f.lat, f.lon], {
-        icon: markerIcon(f, f.id === this.selectedId, this.isNew(f.id), fav),
+        icon: this.#icon(f, f.id === this.selectedId),
         find: f,
         keyboard: true,
         title: `${f.displayName} (${f.redlist.da}${fav ? ', favoritart' : ''})`,
@@ -158,16 +163,22 @@ export class FindMap {
     if (this.selectedId != null && !this.markers.has(this.selectedId)) this.selectionLayer.clearLayers();
   }
 
+  #icon(find, selected) {
+    return markerIcon(find, {
+      selected, isNew: this.isNew(find.id), isFav: this.isFav(find), unseen: this.isUnseen(find),
+    });
+  }
+
   /** Highlight a find, draw its uncertainty circles and bring it into view. */
   select(find, { details, bottomInset = 0, zoomTo = false } = {}) {
     const prev = this.markers.get(this.selectedId);
-    if (prev) prev.setIcon(markerIcon(prev.options.find, false, this.isNew(prev.options.find.id), this.isFav(prev.options.find)));
+    if (prev) prev.setIcon(this.#icon(prev.options.find, false));
     this.selectedId = find?.id ?? null;
     this.selectionLayer.clearLayers();
     if (!find) return;
 
     const m = this.markers.get(find.id);
-    if (m) m.setIcon(markerIcon(find, true, this.isNew(find.id), this.isFav(find)));
+    if (m) m.setIcon(this.#icon(find, true));
     this.drawUncertainty(find, details);
 
     const latlng = L.latLng(find.lat, find.lon);

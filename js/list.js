@@ -7,7 +7,7 @@ import { badge } from './details.js';
 const { esc } = fmt;
 
 export class FindList {
-  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find), isNew(id), isFav(find) } */
+  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find), isNew(id), isFav(find), isUnseen(find) } */
   constructor(ctx) {
     this.ctx = ctx;
     this.finds = [];
@@ -47,7 +47,7 @@ export class FindList {
     return `<li><button type="button" class="row${fav ? ' fav' : ''}" data-id="${f.id}">
       ${thumb}
       <span class="row-main">
-        <span class="row-title"><span>${heart}${esc(f.displayName)}</span>${badge(f.redlist)}${this.ctx.isNew?.(f.id) ? '<span class="new-tag">Ny</span>' : ''}</span>
+        <span class="row-title"><span>${heart}${esc(f.displayName)}</span>${badge(f.redlist)}${this.#newTag(f)}</span>
         ${sci}
         <span class="row-meta">
           <span>${esc(f.groupName)}</span>
@@ -56,6 +56,13 @@ export class FindList {
         </span>
       </span>
     </button></li>`;
+  }
+
+  // Filled "Ny": a new-find alert; outlined "Ny": reported since the previous visit.
+  #newTag(f) {
+    if (this.ctx.isNew?.(f.id)) return '<span class="new-tag">Ny</span>';
+    if (this.ctx.isUnseen?.(f)) return '<span class="unseen-tag" title="Nyt siden sidst">Ny</span>';
+    return '';
   }
 
   #bindPullToRefresh() {
