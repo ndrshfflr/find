@@ -1,7 +1,16 @@
 # Plan: push notifications for favourite species
 
 Status: **planned, not started** (written 2026-12-19, narrowed to favourites
-the same day). Nothing here is built yet.
+and decided the same day). Nothing here is built yet.
+
+## Decisions (2026-12-19)
+
+| Question | Decision |
+| --- | --- |
+| Hosting | A small **Hetzner Cloud** VPS (Germany), Docker + Caddy, at `push.shiffler.dk` |
+| Night-time | **No quiet hours on the server.** iOS Focus/Sleep silences notifications at night; they wait on the lock screen |
+| Bursts | **Group** the finds from one poll into one notification, and **at most 6 notifications per hour**; after that, one summary when the hour is over |
+| After downtime | **No catch-up.** Only fresh finds are sent; missed ones show in the app under "Siden sidst" |
 
 **Goal:** an iPhone notification when a new find of one of my favourite
 species is reported on arter.dk, also while Skolli is closed. Push is for
@@ -46,17 +55,15 @@ One small service, for one user:
    `Favourites.matches()`, scientific name, subspecies included.
 4. **Send** one notification per new favourite find, or one summary when
    several come in the same poll.
-5. If the server was down longer than the live feed reaches (about 250 finds,
-   roughly 20 hours), catch up with the report-date search:
-   `search-record-list?periodFilterField=2&periodFilterMode=1&days=N&taxaIds=…`
-   (the same search the app's "Siden sidst" uses for its gap), keeping only
-   ids above `lastId`. Or skip the catch-up and send nothing old.
+5. **No catch-up** after downtime: on start, the first poll only sets
+   `lastId`, so nothing old is sent. The app's "Siden sidst" shows what was
+   missed.
 
 Stored (SQLite or a single JSON file):
 
 - the push subscription (endpoint + keys);
 - the favourite species (scientific names + taxon ids), as sent by the app;
-- `lastId`, quiet hours, and timestamps for the rate limit.
+- `lastId`, and the send times of the last hour (for the limit of 6 per hour).
 
 No location, no name, no email.
 
@@ -83,11 +90,20 @@ Pages workflow copies only the site files, so it is not published.
 
 ## Hosting
 
-| Option | Verdict |
-| --- | --- |
-| Small VPS at [Hetzner](https://www.hetzner.com/cloud) (Germany) or [Scaleway](https://www.scaleway.com) (France) | **Recommended.** A few euros a month. Docker + Caddy for HTTPS. Reliable timing. |
-| GitHub Actions on a schedule | Only for a quick trial: GitHub is US-owned. Scheduled runs are often 10–30+ minutes late and stop after 60 days without commits. Subscription and favourites would have to be copied into repo secrets by hand. |
-| ntfy with its iPhone app | Not recommended: it still needs a poller, notifications land in the ntfy app instead of Skolli, and on iPhone instant delivery goes through Google Firebase even when ntfy is self-hosted. |
+**Chosen: a small [Hetzner Cloud](https://www.hetzner.com/cloud) VPS
+(Germany)**, the smallest shared-CPU type in a German or Finnish location,
+Debian or Ubuntu, a few euros a month. On it: Docker, and Caddy for HTTPS
+(Let's Encrypt). A firewall that allows only 22 (SSH, key login only), 80
+and 443.
+
+The user creates the Hetzner account and the server (payment and sign-up
+are theirs), and adds an SSH key. Claude then sets the server up over SSH.
+
+Considered and not chosen: Scaleway (France; similar), a home device such as
+a Raspberry Pi (needs an always-on device and a public HTTPS address), a
+GitHub Actions schedule (US-owned, runs often late, stops after 60 days
+without commits), and ntfy (notifications land in the ntfy app, and on
+iPhone instant delivery goes through Google Firebase).
 
 Not on this laptop: the laptop's Nextcloud/Caddy setup is kept separate from
 this app, and the laptop sleeps.
@@ -122,28 +138,24 @@ DNS: `push.shiffler.dk` at one.com (the user adds the record).
   (the in-app alert card uses the same id).
 - Several in one poll: `♥ Solsort og 2 andre favoritfund`; opens
   `/?since=1`, which shows them under "Siden sidst".
+- At most **6 notifications per hour**. Finds after that are collected and
+  sent as one summary (`♥ 9 nye favoritfund`, opens `/?since=1`) when the
+  hour is over, so a common favourite such as Solsort cannot flood the phone.
 - TTL about 1 hour: an old find is not urgent if the phone was offline.
-- Optional **quiet hours** (for example 22–07): held back and sent as one
-  morning summary.
-- Optional **rate limit** (for example 6 per hour), so a common favourite
-  such as Solsort cannot flood the phone; above it, one summary.
+- No quiet hours: iOS Focus/Sleep handles the night.
 
 ## Build order
 
-1. Server: poller + matcher + sender + API, tested locally against a desktop
-   browser's push service.
-2. VAPID keys (`npx web-push generate-vapid-keys`), on the server only.
-3. VPS + DNS for `push.shiffler.dk` + HTTPS.
+1. Server: poller + matcher + grouping + hourly limit + sender + API, in
+   `server/`, tested locally against a desktop browser's push service.
+2. **User:** create the Hetzner Cloud server with an SSH key, and add the DNS
+   record for `push.shiffler.dk` at one.com.
+3. Set up the server over SSH: updates, firewall, Docker, Caddy, the service.
+   VAPID keys (`npx web-push generate-vapid-keys`) are made there and stay
+   there.
 4. App: Settings section, subscribe/unsubscribe, favourites sync, `?since=1`,
    `sw.js` handlers, badge. Test on the iPhone from the home-screen app.
-5. Quiet hours, rate limit, README and privacy text.
-
-## Still to decide
-
-- Hosting: Hetzner or Scaleway (or a trial on GitHub Actions first).
-- Quiet hours on or off, and which hours.
-- Rate limit per hour.
-- Catch up after server downtime, or only send what is fresh.
+5. README and privacy text: what is stored, and how to turn it off and delete it.
 
 ## Risks and limits
 
