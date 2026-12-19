@@ -1,6 +1,6 @@
 // App wiring: state, data loading and polling, views, filters and settings.
 import {
-  fetchLiveRecords, searchRecentRecords, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey,
+  fetchLiveRecords, searchRecentRecords, searchSpecies, LIVE_MAX_TAKE, REDLIST, SPECIES_GROUPS, redlistByKey,
 } from './arterApi.js';
 import * as store from './storage.js';
 import * as fmt from './format.js';
@@ -10,11 +10,12 @@ import {
 } from './filters.js';
 import { FindMap } from './map.js';
 import { Sheet } from './sheet.js';
-import { DetailsView, Lightbox } from './details.js';
+import { DetailsView, Lightbox, badge } from './details.js';
 import { FindList } from './list.js';
 import { fetchRoute, modeByKey, MODES, DEFAULT_ORS_URL } from './route.js';
 import { NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM } from './alerts.js';
 import { SavedFinds } from './saved.js';
+import { Favourites, speciesKey } from './favourites.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
 const WEEK_REFRESH_MS = 15 * 60 * 1000; // the 7-day search is repeated at most every 15 minutes
@@ -130,6 +131,7 @@ const map = new FindMap($('#map'), {
   orthoKey: settings.orthoKey,
   onSelect: (f) => selectFind(f),
   isNew: (id) => alerts.isNew(id),
+  isFav: (f) => favourites.matches(f),
   onViewChange: (v) => { prefs.mapView = v; savePref('mapView'); },
   onLayerChange: (key) => { prefs.layer = key; savePref('layer'); },
 });
@@ -151,6 +153,14 @@ const saved = new SavedFinds((ok) => {
   update();
 });
 
+const favourites = new Favourites((ok) => {
+  if (!ok) toast('Kunne ikke gemme på telefonen. Er lageret fuldt?');
+  details.refreshFavourite();
+  if ($('#favourites').open) renderFavourites();
+  update();
+});
+const isFav = (f) => favourites.matches(f);
+
 const details = new DetailsView({
   body: $('#sheet-body'),
   lightbox,
@@ -167,6 +177,8 @@ const details = new DetailsView({
   isSaved: (id) => saved.has(id),
   toggleSaved: (f, d) => saved.toggle(f, d),
   getStoredDetails: (id) => saved.details(id),
+  isFavourite: isFav,
+  toggleFavourite: (f) => favourites.toggle(f),
   onInAppRoute: (find, mode) => showInAppRoute(find, mode),
   openSettings: () => openSettings(),
 });
@@ -179,6 +191,7 @@ const list = new FindList({
   onRefresh: () => refresh({ manual: true }),
   dist,
   isNew: (id) => alerts.isNew(id),
+  isFav,
 });
 
 const alerts = new NewFindAlerts({
@@ -391,7 +404,7 @@ function effectiveFilters() {
 
 function update() {
   const all = dataset();
-  const visible = applyFilters(all, effectiveFilters(), dist);
+  const visible = applyFilters(all, effectiveFilters(), dist, isFav);
   const sorted = sortFinds(visible, prefs.sort === 'nearest' && !locator.position ? 'newest' : prefs.sort, dist);
   map.setFinds(sorted);
   if (state.selected) map.select(state.selected);
@@ -523,6 +536,10 @@ function renderFilterPanel() {
   )).join('');
   $('[data-preset="redlisted"]').setAttribute('aria-pressed', String(isOnlyRedListed(f)));
   $('[data-preset="all-redlist"]').setAttribute('aria-pressed', String(f.redlist.length === 0));
+  $('#fav-only-chip').setAttribute('aria-pressed', String(f.favOnly));
+  $('#fav-filter-hint').textContent = !favourites.count
+    ? 'Du har ingen favoritarter endnu.'
+    : `${favourites.count === 1 ? '1 favoritart' : `${favourites.count} favoritarter`}, ${all.filter(isFav).length} fund af dem her.${prefs.source === 'week' ? ` I „Sidste ${WEEK_DAYS} dage“ er kun rødlistede fund med.` : ''}`;
 
   const groupCounts = new Map();
   all.forEach((x) => groupCounts.set(x.group, (groupCounts.get(x.group) ?? 0) + 1));
@@ -558,6 +575,11 @@ $('#filters').addEventListener('click', (e) => {
     setFilters({ redlist: [...RED_LISTED_KEYS] });
   } else if (b.dataset.preset === 'all-redlist') {
     setFilters({ redlist: [] });
+  } else if (b.dataset.preset === 'fav-only') {
+    setFilters({ favOnly: !f.favOnly });
+  } else if (b.dataset.open === 'favourites') {
+    openFavourites();
+    return;
   } else if (b.dataset.group) {
     const g = Number(b.dataset.group);
     setFilters({ groups: f.groups.includes(g) ? f.groups.filter((x) => x !== g) : [...f.groups, g] });
@@ -584,6 +606,98 @@ $('#quick-redlisted').addEventListener('click', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Favourite species
+// ---------------------------------------------------------------------------
+
+const fav = { results: [], query: '', abort: null, timer: null };
+
+function favItemHtml(s) {
+  const on = favourites.has(s.scientificName);
+  const name = s.vernacularName ?? s.scientificName;
+  const meta = [s.groupName].filter(Boolean).map(esc).join(' · ');
+  return `<li class="fav-item">
+    <span class="fav-name">
+      <strong>${esc(name)}</strong>${s.redlist?.redListed ? ` ${badge(s.redlist)}` : ''}
+      ${s.vernacularName ? `<span class="fav-sci">${esc(s.scientificName)}</span>` : ''}
+      ${meta ? `<span class="fav-meta">${meta}</span>` : ''}
+    </span>
+    <button type="button" class="fav-toggle" data-fav="${esc(speciesKey(s.scientificName))}" aria-pressed="${on}"
+      aria-label="${esc(on ? `Fjern ${name} fra favoritarter` : `Tilføj ${name} som favoritart`)}">
+      <svg aria-hidden="true"><use href="#i-heart"/></svg>
+    </button>
+  </li>`;
+}
+
+function renderFavourites() {
+  const mine = favourites.list();
+  $('#fav-results').innerHTML = fav.results.map(favItemHtml).join('');
+  $('#fav-mine').innerHTML = mine.map(favItemHtml).join('');
+  $('#fav-empty').hidden = mine.length > 0;
+  $('#settings-favourites').textContent = mine.length ? `Vælg favoritarter (${mine.length})` : 'Vælg favoritarter';
+}
+
+function openFavourites() {
+  $('#fav-search').value = '';
+  fav.results = [];
+  fav.query = '';
+  $('#fav-search-status').hidden = true;
+  renderFavourites();
+  $('#favourites').showModal();
+}
+
+function favStatus(text) {
+  $('#fav-search-status').textContent = text;
+  $('#fav-search-status').hidden = !text;
+}
+
+async function searchFavourites(query) {
+  fav.abort?.abort();
+  fav.query = query;
+  if (query.length < 2) {
+    fav.results = [];
+    favStatus('');
+    renderFavourites();
+    return;
+  }
+  fav.abort = new AbortController();
+  favStatus('Søger i arter.dk…');
+  try {
+    const results = await searchSpecies(query, { signal: fav.abort.signal });
+    if (fav.query !== query) return;
+    fav.results = results;
+    favStatus(results.length ? '' : 'Ingen arter fundet.');
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    fav.results = [];
+    favStatus(err.message || 'Kunne ikke søge.');
+  }
+  renderFavourites();
+}
+
+$('#fav-search').addEventListener('input', (e) => {
+  clearTimeout(fav.timer);
+  fav.timer = setTimeout(() => searchFavourites(e.target.value.trim()), 350);
+});
+// Enter would submit (and close) the dialog's form: search at once instead.
+$('#fav-search').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  clearTimeout(fav.timer);
+  searchFavourites(e.target.value.trim());
+  e.target.blur();
+});
+
+$('#favourites').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-fav]');
+  if (!b) return;
+  const key = b.dataset.fav;
+  const s = [...fav.results, ...favourites.list()].find((x) => speciesKey(x.scientificName) === key);
+  if (s) favourites.toggle(s);
+});
+
+$('#settings-favourites').addEventListener('click', openFavourites);
+
+// ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
 
@@ -594,6 +708,7 @@ function openSettings() {
   $('#ortho-key').value = settings.orthoKey;
   $('#alert-km').innerHTML = ALERT_RADII.map((km) => `<option value="${km ?? ''}">${km == null ? 'Fra' : `${km} km`}</option>`).join('');
   $('#alert-km').value = settings.alertKm == null ? '' : String(settings.alertKm);
+  renderFavourites();
   $('#settings').showModal();
 }
 $('#btn-settings').addEventListener('click', openSettings);
@@ -615,7 +730,7 @@ $('#settings-form').addEventListener('submit', (e) => {
 });
 
 $('#settings-clear').addEventListener('click', () => {
-  if (!window.confirm('Slette nøgler, filtre og gemte fund på denne telefon?')) return;
+  if (!window.confirm('Slette nøgler, filtre, gemte fund og favoritarter på denne telefon?')) return;
   store.clearAll();
   window.location.reload();
 });

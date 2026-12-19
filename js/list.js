@@ -7,7 +7,7 @@ import { badge } from './details.js';
 const { esc } = fmt;
 
 export class FindList {
-  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find), isNew(id) } */
+  /** ctx: { el, items, empty, onSelect(find), onRefresh(), dist(find), isNew(id), isFav(find) } */
   constructor(ctx) {
     this.ctx = ctx;
     this.finds = [];
@@ -42,10 +42,12 @@ export class FindList {
     const d = this.ctx.dist(f);
     const t = findTime(f);
     const sci = f.vernacularName && f.scientificName ? `<span class="row-sci">${esc(f.scientificName)}</span>` : '';
-    return `<li><button type="button" class="row" data-id="${f.id}">
+    const fav = this.ctx.isFav?.(f);
+    const heart = fav ? '<svg class="fav-mark" role="img" aria-label="Favoritart"><use href="#i-heart"/></svg>' : '';
+    return `<li><button type="button" class="row${fav ? ' fav' : ''}" data-id="${f.id}">
       ${thumb}
       <span class="row-main">
-        <span class="row-title"><span>${esc(f.displayName)}</span>${badge(f.redlist)}${this.ctx.isNew?.(f.id) ? '<span class="new-tag">Ny</span>' : ''}</span>
+        <span class="row-title"><span>${heart}${esc(f.displayName)}</span>${badge(f.redlist)}${this.ctx.isNew?.(f.id) ? '<span class="new-tag">Ny</span>' : ''}</span>
         ${sci}
         <span class="row-meta">
           <span>${esc(f.groupName)}</span>

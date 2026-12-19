@@ -14,40 +14,47 @@ const orthoUrl = (key) =>
   '&version=1.0.0&layer=orto_foraar_webm&style=default&format=image/jpeg&tilematrixset=DFD_GoogleMapsCompatible' +
   `&tilematrix={z}&tilerow={y}&tilecol={x}&apikey=${encodeURIComponent(key)}`;
 
-function markerIcon(find, selected, isNew) {
+// A small heart on the marker's corner marks a favourite species.
+const FAV_PIN = '<svg class="fav-pin" aria-hidden="true"><use href="#i-heart"/></svg>';
+
+function markerIcon(find, selected, isNew, isFav) {
   const r = find.redlist;
   const big = r.redListed;
-  const size = big ? 28 : 18;
-  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}${isNew ? ' new' : ''}`;
+  const size = big ? 28 : isFav ? 22 : 18;
+  const cls = `find-marker${big ? ' big' : ''}${selected ? ' selected' : ''}${isNew ? ' new' : ''}${isFav ? ' fav' : ''}`;
   return L.divIcon({
     className: '',
-    html: `<div class="${cls}" style="--c:${r.color};--ink:${r.ink};width:${size}px;height:${size}px">${big ? r.code : ''}</div>`,
+    html: `<div class="${cls}" style="--c:${r.color};--ink:${r.ink};width:${size}px;height:${size}px">${big ? r.code : ''}${isFav ? FAV_PIN : ''}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
 }
 
-function clusterIcon(cluster, isNew) {
+function clusterIcon(cluster, isNew, isFav) {
   let top = REDLIST_UNKNOWN;
   let hasNew = false;
+  let hasFav = false;
   for (const m of cluster.getAllChildMarkers()) {
     if (m.options.find.redlist.rank < top.rank) top = m.options.find.redlist;
     hasNew = hasNew || isNew(m.options.find.id);
+    hasFav = hasFav || isFav(m.options.find);
   }
   const n = cluster.getChildCount();
   const size = n < 10 ? 36 : n < 50 ? 42 : 50;
+  const label = `${n} fund, mest truede: ${top.da}${hasFav ? ', med favoritart' : ''}`;
   return L.divIcon({
     className: '',
-    html: `<div class="find-cluster${hasNew ? ' new' : ''}" style="--c:${top.color};--ink:${top.ink};width:${size}px;height:${size}px" aria-label="${n} fund, mest truede: ${top.da}">${n}</div>`,
+    html: `<div class="find-cluster${hasNew ? ' new' : ''}${hasFav ? ' fav' : ''}" style="--c:${top.color};--ink:${top.ink};width:${size}px;height:${size}px" aria-label="${label}">${n}${hasFav ? FAV_PIN : ''}</div>`,
     iconSize: [size, size],
     iconAnchor: [size / 2, size / 2],
   });
 }
 
 export class FindMap {
-  constructor(el, { view, layer, orthoKey, onSelect, onViewChange, onLayerChange, isNew = () => false }) {
+  constructor(el, { view, layer, orthoKey, onSelect, onViewChange, onLayerChange, isNew = () => false, isFav = () => false }) {
     this.onSelect = onSelect;
     this.isNew = isNew;
+    this.isFav = isFav;
     this.onViewChange = onViewChange;
     this.onLayerChange = onLayerChange;
     this.markers = new Map(); // find id -> marker
@@ -73,7 +80,7 @@ export class FindMap {
     this.setOrthoKey(orthoKey, layer);
 
     this.cluster = L.markerClusterGroup({
-      iconCreateFunction: (c) => clusterIcon(c, this.isNew),
+      iconCreateFunction: (c) => clusterIcon(c, this.isNew, this.isFav),
       showCoverageOnHover: false,
       spiderfyOnMaxZoom: true,
       maxClusterRadius: 50,
@@ -132,14 +139,15 @@ export class FindMap {
     this.cluster.clearLayers();
     this.markers.clear();
     const list = finds.map((f) => {
+      const fav = this.isFav(f);
       const m = L.marker([f.lat, f.lon], {
-        icon: markerIcon(f, f.id === this.selectedId, this.isNew(f.id)),
+        icon: markerIcon(f, f.id === this.selectedId, this.isNew(f.id), fav),
         find: f,
         keyboard: true,
-        title: `${f.displayName} (${f.redlist.da})`,
+        title: `${f.displayName} (${f.redlist.da}${fav ? ', favoritart' : ''})`,
         alt: f.displayName,
-        // Red-listed finds on top, most threatened highest.
-        zIndexOffset: f.redlist.redListed ? (20 - f.redlist.rank) * 1000 : 0,
+        // Favourite species on top, then red-listed finds, most threatened highest.
+        zIndexOffset: (fav ? 20000 : 0) + (f.redlist.redListed ? (20 - f.redlist.rank) * 1000 : 0),
         riseOnHover: true,
       });
       m.on('click', () => this.onSelect?.(f, 'map'));
@@ -153,13 +161,13 @@ export class FindMap {
   /** Highlight a find, draw its uncertainty circles and bring it into view. */
   select(find, { details, bottomInset = 0, zoomTo = false } = {}) {
     const prev = this.markers.get(this.selectedId);
-    if (prev) prev.setIcon(markerIcon(prev.options.find, false, this.isNew(prev.options.find.id)));
+    if (prev) prev.setIcon(markerIcon(prev.options.find, false, this.isNew(prev.options.find.id), this.isFav(prev.options.find)));
     this.selectedId = find?.id ?? null;
     this.selectionLayer.clearLayers();
     if (!find) return;
 
     const m = this.markers.get(find.id);
-    if (m) m.setIcon(markerIcon(find, true, this.isNew(find.id)));
+    if (m) m.setIcon(markerIcon(find, true, this.isNew(find.id), this.isFav(find)));
     this.drawUncertainty(find, details);
 
     const latlng = L.latLng(find.lat, find.lon);

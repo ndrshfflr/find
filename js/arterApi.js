@@ -225,6 +225,32 @@ export async function searchRecentRecords({ days = 7, redlistValues, take = SEAR
   return { finds, total: num(data.totalCount) ?? finds.length };
 }
 
+const SPECIES_RANK = 2000; // RANKS: 2000 = species; subspecies rank higher
+
+/**
+ * Species whose Danish or scientific name matches `query`, via the website's
+ * taxon search (GET /taxa/search). Higher ranks (genus, family …) are left
+ * out, because finds are matched to favourites on the species name.
+ */
+export async function searchSpecies(query, opts) {
+  const params = new URLSearchParams({ searchText: query, take: '25' });
+  const data = await getJson(`${API_BASE}/taxa/search?${params}`, opts);
+  if (!data || !Array.isArray(data.items)) {
+    throw new ArterApiError('Formatet på arter.dk’s artssøgning er ændret.', { kind: 'shape' });
+  }
+  return data.items
+    .filter((t) => (num(t.rank) ?? 0) >= SPECIES_RANK && text(t.scientificName) && !t.isDeleted)
+    .map((t) => {
+      const group = num(t.speciesGroup) ?? 0;
+      return {
+        scientificName: text(t.scientificName),
+        vernacularName: text(t.acceptedVernacularName),
+        groupName: SPECIES_GROUPS[group] ?? null,
+        redlist: redlistByValue(t.administrativeLists?.redlist),
+      };
+    });
+}
+
 const detailsCache = new Map(); // recordId -> Promise<details>
 
 /** Details for one find, cached in memory for the session. */

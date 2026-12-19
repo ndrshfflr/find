@@ -10,6 +10,7 @@
   --accent: #2e5d3a;        /* buttons, focus; calm dark green */
   --accent-ink: #ffffff;
   --me: #1a73e8;            /* "my position" dot */
+  --fav: #d1335b;           /* heart on favourite species */
   --shadow: 0 2px 12px rgb(0 0 0 / 0.14);
   --radius: 14px;
   --tap: 44px;
@@ -32,6 +33,7 @@
     --accent: #8fc59b;
     --accent-ink: #10210f;
     --me: #5aa2ff;
+    --fav: #ff6b8e;
     --shadow: 0 2px 14px rgb(0 0 0 / 0.5);
   }
 }
@@ -249,6 +251,8 @@ body[data-view="saved"] #btn-filters { visibility: hidden; }
 .row-main { min-width: 0; display: block; }
 .row-title, .row-meta { display: flex; }
 .row-title { font-weight: 600; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.row.fav { box-shadow: inset 4px 0 0 var(--fav); }
+.fav-mark { width: 15px; height: 15px; fill: var(--fav); stroke: var(--fav); vertical-align: -2px; margin-right: 5px; }
 .row-sci { display: block; font-style: italic; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
 .row-meta { color: var(--muted); font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 2px; }
 
@@ -368,6 +372,15 @@ body[data-view="saved"] #btn-filters { visibility: hidden; }
   line-height: 1;
 }
 .find-marker.big { border-width: 2.5px; border-color: #111; }
+.find-marker, .find-cluster { position: relative; }
+/* Heart on the corner of a favourite species' marker (or its cluster). */
+.fav-pin {
+  position: absolute; top: -8px; right: -9px;
+  width: 16px; height: 16px;
+  fill: var(--fav); stroke: var(--fav);
+  filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 1px 1px rgb(0 0 0 / 0.4));
+}
+.find-cluster .fav-pin { top: -6px; right: -6px; width: 18px; height: 18px; }
 .find-marker.selected { outline: 3px solid var(--me); outline-offset: 2px; }
 
 .find-cluster {
@@ -462,6 +475,36 @@ body[data-view="saved"] #btn-filters { visibility: hidden; }
 .d-actions .btn.primary { grid-column: span 2; }
 .save-btn[aria-pressed="true"] svg { fill: #f2b705; stroke: #7a5b00; }
 
+.fav-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 32px; padding: 2px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-weight: 600; font-size: 0.95rem;
+  color: var(--text);
+}
+.fav-btn svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 2px; }
+.fav-btn[aria-pressed="true"] { border-color: var(--fav); color: var(--fav); }
+.fav-btn[aria-pressed="true"] svg { fill: var(--fav); stroke: var(--fav); }
+
+/* Favourite species panel */
+.fav-heading { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 20px 0 4px; }
+.fav-list { list-style: none; margin: 4px 0; padding: 0; }
+.fav-list:empty { display: none; }
+.fav-item { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.fav-name { flex: 1; min-width: 0; }
+.fav-sci { display: block; font-style: italic; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
+.fav-meta { display: block; color: var(--muted); font-size: 0.85rem; }
+.fav-toggle {
+  flex: none;
+  width: var(--tap); height: var(--tap);
+  display: grid; place-items: center;
+  border: 0; border-radius: 50%; background: transparent;
+}
+.fav-toggle svg { width: 24px; height: 24px; fill: none; stroke: var(--muted); stroke-width: 2px; }
+.fav-toggle[aria-pressed="true"] svg { fill: var(--fav); stroke: var(--fav); }
+
 .d-section { border-top: 1px solid var(--line); padding: 10px 0; }
 .d-section h3 { font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 4px 0 6px; }
 .d-list { display: grid; grid-template-columns: minmax(7.5em, auto) 1fr; gap: 4px 12px; margin: 0; }
@@ -508,7 +551,7 @@ body[data-view="saved"] #btn-filters { visibility: hidden; }
 fieldset { border: 0; padding: 0; margin: 14px 0; }
 legend { font-weight: 700; margin-bottom: 4px; padding: 0; }
 .panel label { display: block; font-weight: 600; margin: 10px 0 4px; }
-.panel input[type="text"], .panel input[type="url"] {
+.panel input[type="text"], .panel input[type="url"], .panel input[type="search"] {
   width: 100%;
   min-height: var(--tap);
   padding: 8px 12px;

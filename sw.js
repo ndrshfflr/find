@@ -12,6 +12,7 @@ const SHELL = [
   'js/app.js',
   'js/arterApi.js',
   'js/details.js',
+  'js/favourites.js',
   'js/filters.js',
   'js/format.js',
   'js/geo.js',

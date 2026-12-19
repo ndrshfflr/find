@@ -37,7 +37,8 @@ export class DetailsView {
    * ctx: { body, lightbox, toast(html), getPosition(), getLocationState(),
    *        getOrsKey(), getMode(), setMode(key), onDetails(find, details),
    *        onInAppRoute(find, mode), openSettings(), isSaved(id),
-   *        toggleSaved(find, details), getStoredDetails(id) }
+   *        toggleSaved(find, details), getStoredDetails(id),
+   *        isFavourite(find), toggleFavourite(find) }
    */
   constructor(ctx) {
     this.ctx = ctx;
@@ -105,7 +106,7 @@ export class DetailsView {
       <h2 class="d-title" id="d-title">${esc(title)}</h2>
       ${vernacular && scientific ? `<p class="d-sci">${esc(scientific)}</p>` : ''}
       <p class="d-sub">${esc(sub)}</p>
-      <div class="d-badges">${badge(r, true)}</div>
+      <div class="d-badges">${badge(r, true)}${this.#favButtonHtml()}</div>
       ${d?.habitatsDirective ? `<p class="d-protect"><strong>Habitatdirektivet:</strong> ${esc(d.habitatsDirective)}</p>` : ''}
       ${d?.protectionOrder ? `<p class="d-protect"><strong>Artsfredningsbekendtgørelsen:</strong> ${esc(d.protectionOrder)}</p>` : ''}
       ${this.#distanceHtml()}
@@ -138,6 +139,20 @@ export class DetailsView {
     return `<button type="button" class="btn save-btn" data-act="save" aria-pressed="${saved}">
       <svg aria-hidden="true"><use href="#i-star"/></svg>${saved ? 'Gemt' : 'Gem'}
     </button>`;
+  }
+
+  #favButtonHtml() {
+    if (!this.find.scientificName) return '';
+    const fav = this.ctx.isFavourite(this.find);
+    return `<button type="button" class="fav-btn" data-act="fav" aria-pressed="${fav}">
+      <svg aria-hidden="true"><use href="#i-heart"/></svg>Favoritart
+    </button>`;
+  }
+
+  /** Re-draw the favourite button, e.g. after the list was edited in its own panel. */
+  refreshFavourite() {
+    const el = this.find && this.body.querySelector('[data-act="fav"]');
+    if (el) el.outerHTML = this.#favButtonHtml();
   }
 
   #photos() {
@@ -342,6 +357,12 @@ export class DetailsView {
       const saved = this.ctx.toggleSaved(f, this.details);
       el.outerHTML = this.#saveButtonHtml();
       this.ctx.toast(saved ? 'Gemt under Gemte' : 'Fjernet fra Gemte');
+    } else if (act === 'fav') {
+      const fav = this.ctx.toggleFavourite(f);
+      this.refreshFavourite();
+      this.ctx.toast(fav
+        ? `${esc(f.displayName)} er nu en favoritart. Fund af den markeres med ♥.`
+        : `${esc(f.displayName)} er ikke længere en favoritart.`);
     } else if (act === 'settings') {
       this.ctx.openSettings();
     } else if (act === 'retry') {

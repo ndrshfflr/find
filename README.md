@@ -42,6 +42,15 @@ shown with their name and licence.
   alert card, and its marker pulses.
 - **Saved finds:** "Gem" in the details sheet keeps a find (with its details)
   on the phone; the "Gemte" tab lists them, also offline.
+- **Favourite species:** tap "♥ Favoritart" in a find, or search arter.dk's
+  species list under Settings › Favoritarter (or "Vælg favoritarter" in the
+  filters). Finds of favourite species get a heart on their map marker (and
+  on any cluster that holds one), a heart and a coloured edge in the list,
+  and are drawn on top of other markers. The filters have a "Kun
+  favoritarter" chip. Finds are matched on the scientific name, and a
+  favourite species also matches its subspecies. In "7 dage" mode only
+  red-listed finds are fetched, so favourites that are not red-listed show
+  only from the live feed. The list is stored only on the phone.
 - Works offline with the last fetched finds ("Offline – data fra kl. …").
   Refreshes every 2 minutes while the app is open, plus a refresh button and
   pull-to-refresh in the list. No polling in the background.
@@ -72,6 +81,7 @@ permission) to the URL; this only works on localhost.
 | `js/list.js`, `js/filters.js` | List view, sorting and filters |
 | `js/alerts.js` | Alert for new red-listed finds near you |
 | `js/saved.js` | Saved finds (localStorage) |
+| `js/favourites.js` | Favourite species (localStorage) and matching finds to them |
 | `js/route.js` | openrouteservice and navigation-app links |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: service worker, manifest, icons |
 | `vendor/` | Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (BSD-2 / MIT), vendored so the app needs no CDN |
@@ -93,6 +103,11 @@ origin (`Access-Control-Allow-Origin: *`), so no backend is needed.
   endpoint and include `redlistStatus`. The search index lags the live feed
   by about a day, so the app merges both. It is fetched at most every 15
   minutes, or when you change the red-list chips or pull to refresh.
+- `GET https://arter.dk/api/taxa/search?searchText=…&take=25`: the
+  website's species search (Danish or scientific name), used to add
+  favourite species. Only results of rank species or lower (`rank` ≥ 2000)
+  are offered. Items carry `scientificName`, `acceptedVernacularName`,
+  `speciesGroup` and `administrativeLists.redlist`.
 - Photos: arter.dk stores scaled copies next to each photo
   (`…_small.jpg`, 192×256, and `…_medium.jpg`, 576×768). The list uses
   `_small` and the details sheet uses `_medium`, which keeps mobile data use

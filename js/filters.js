@@ -19,7 +19,7 @@ export const RADII = [null, 2, 5, 10, 25, 50];
 export const RED_LISTED_KEYS = REDLIST.filter((r) => r.redListed).map((r) => r.key);
 
 // An empty list means "no filter" for both red-list status and species group.
-export const defaultFilters = () => ({ redlist: [], groups: [], window: 'all', radiusKm: null });
+export const defaultFilters = () => ({ redlist: [], groups: [], window: 'all', radiusKm: null, favOnly: false });
 
 export const findTime = (f) => f.observedAt ?? f.recordedAt;
 
@@ -29,17 +29,19 @@ export function isOnlyRedListed(filters) {
 }
 
 export function isFiltered(filters) {
-  return filters.redlist.length > 0 || filters.groups.length > 0 || filters.window !== 'all' || filters.radiusKm != null;
+  return filters.redlist.length > 0 || filters.groups.length > 0 || filters.window !== 'all' || filters.radiusKm != null
+    || filters.favOnly;
 }
 
-/** dist: (find) => metres or null */
-export function applyFilters(finds, filters, dist, now = Date.now()) {
+/** dist: (find) => metres or null; isFav: (find) => true for a favourite species */
+export function applyFilters(finds, filters, dist, isFav, now = Date.now()) {
   const red = filters.redlist.length ? new Set(filters.redlist) : null;
   const groups = filters.groups.length ? new Set(filters.groups) : null;
   const hours = WINDOWS.find((w) => w.key === filters.window)?.hours ?? null;
   const since = hours ? now - hours * 3600e3 : null;
   const maxM = filters.radiusKm != null ? filters.radiusKm * 1000 : null;
   return finds.filter((f) => {
+    if (filters.favOnly && !isFav(f)) return false;
     if (red && !red.has(f.redlist.key)) return false;
     if (groups && !groups.has(f.group)) return false;
     if (since != null && !(findTime(f)?.getTime() >= since)) return false;
