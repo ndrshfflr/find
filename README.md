@@ -87,6 +87,7 @@ permission) to the URL; this only works on localhost.
 | `js/favourites.js` | Favourite species (localStorage) and matching finds to them |
 | `js/route.js` | openrouteservice and navigation-app links |
 | `sw.js`, `manifest.webmanifest`, `icons/` | PWA: service worker, manifest, icons |
+| `docs/push-notifications-plan.md` | Plan for push notifications (not built yet); not published on the site |
 | `vendor/` | Leaflet 1.9.4 and Leaflet.markercluster 1.5.3 (BSD-2 / MIT), vendored so the app needs no CDN |
 
 ## arter.dk endpoints
