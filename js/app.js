@@ -19,6 +19,7 @@ import {
 import { SavedFinds } from './saved.js';
 import { Favourites, speciesKey } from './favourites.js';
 import { LastVisit } from './lastVisit.js';
+import { PushTest } from './pushTest.js';
 
 const POLL_MS = 2 * 60 * 1000; // arter.dk is polled at most every 2 minutes
 const WEEK_REFRESH_MS = 15 * 60 * 1000; // the 7-day search is repeated at most every 15 minutes
@@ -894,9 +895,20 @@ function openSettings() {
     .map((km) => `<option value="${km ?? ''}">${km == null ? 'Fra' : km === 'all' ? 'Hele Danmark' : `Inden for ${km} km`}</option>`).join('');
   $('#fav-alert-km').value = settings.favAlertKm == null ? '' : String(settings.favAlertKm);
   renderFavourites();
+  pushTest.render();
   $('#settings').showModal();
 }
 $('#btn-settings').addEventListener('click', openSettings);
+
+const pushTest = new PushTest({
+  fieldset: $('#push-test'),
+  status: $('#push-test-status'),
+  sub: $('#push-test-sub'),
+  on: $('#push-test-on'),
+  off: $('#push-test-off'),
+  share: $('#push-test-share'),
+  logo: $('.brand'),
+}, toast);
 
 // Save on submit (the "Gem" button). Submit fires reliably and at once,
 // unlike the dialog's close event; Escape closes without saving.

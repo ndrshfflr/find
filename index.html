@@ -209,6 +209,16 @@
           <label for="alert-km">Afstand</label>
           <select id="alert-km" name="alertKm"></select>
         </fieldset>
+        <fieldset id="push-test" hidden>
+          <legend>Push-beskeder (test)</legend>
+          <p class="hint" id="push-test-status"></p>
+          <div class="chips">
+            <button type="button" class="btn" id="push-test-on">Slå til</button>
+            <button type="button" class="btn" id="push-test-share" hidden>Del adressen</button>
+            <button type="button" class="btn" id="push-test-off" hidden>Slå fra</button>
+          </div>
+          <textarea id="push-test-sub" class="push-sub" rows="5" readonly hidden aria-label="Push-adresse"></textarea>
+        </fieldset>
         <fieldset>
           <legend>Luftfoto (Klimadatastyrelsen)</legend>
           <p class="hint">Valgfrit. Indsæt en gratis API-nøgle fra <a href="https://datafordeler.dk/" target="_blank" rel="noopener">Datafordeleren</a> for at få luftfoto som kortlag. Gemmes kun på denne telefon.</p>

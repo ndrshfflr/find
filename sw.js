@@ -18,6 +18,7 @@ const SHELL = [
   'js/geo.js',
   'js/lastVisit.js',
   'js/list.js',
+  'js/pushTest.js',
   'js/map.js',
   'js/route.js',
   'js/saved.js',
@@ -44,6 +45,39 @@ self.addEventListener('activate', (event) => {
       .then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
+});
+
+// Push notifications. The server sends JSON { title, body, url, tag }; the
+// same tag never shows twice. iOS requires a visible notification per push.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data?.json() ?? {};
+  } catch {
+    data = { body: event.data?.text() ?? '' };
+  }
+  event.waitUntil(self.registration.showNotification(data.title || 'Skolli', {
+    body: data.body || '',
+    icon: 'icons/icon-192.png',
+    tag: data.tag || undefined,
+    data: { url: data.url || './' },
+  }));
+});
+
+// A tap opens the notification's link (e.g. ?find=<id>) in Skolli: the open
+// window if there is one, else a new one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const url = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  event.waitUntil((async () => {
+    const [win] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    if (win) {
+      await win.focus();
+      if (win.url !== url) await win.navigate(url).catch(() => self.clients.openWindow(url));
+      return;
+    }
+    await self.clients.openWindow(url);
+  })());
 });
 
 // Stale-while-revalidate for our own files: answer from the cache at once and
