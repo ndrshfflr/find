@@ -7,7 +7,7 @@ and decided the same day). Nothing here is built yet.
 
 | Question | Decision |
 | --- | --- |
-| Hosting | A small **Hetzner Cloud** VPS (Germany), Docker + Caddy, at `push.shiffler.dk` |
+| Hosting | **The existing door** (Hetzner CPX02, Helsinki) runs the service and sends; **pan's Caddy** forwards `find.shiffler.dk/push/` to it over NetBird. No new server, domain or certificate |
 | Night-time | **No quiet hours on the server.** iOS Focus/Sleep silences notifications at night; they wait on the lock screen |
 | Bursts | **Group** the finds from one poll into one notification, and **at most 6 notifications per hour**; after that, one summary when the hour is over |
 | After downtime | **No catch-up.** Only fresh finds are sent; missed ones show in the app under "Siden sidst" |
@@ -67,49 +67,67 @@ Stored (SQLite or a single JSON file):
 
 No location, no name, no email.
 
-API for the app (CORS limited to `https://find.shiffler.dk`):
+API for the app, reached as `https://find.shiffler.dk/push/…` (same origin as
+the app, so no CORS; see Hosting):
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `PUT` | `/devices/{deviceId}` | Save the subscription and favourites (sent again whenever favourites change) |
-| `DELETE` | `/devices/{deviceId}` | Turn push off and delete everything stored for this device |
-| `POST` | `/devices/{deviceId}/test` | Send a test notification |
+| `PUT` | `/push/devices/{deviceId}` | Save the subscription and favourites (sent again whenever favourites change) |
+| `DELETE` | `/push/devices/{deviceId}` | Turn push off and delete everything stored for this device |
+| `POST` | `/push/devices/{deviceId}/test` | Send a test notification |
 
 `deviceId` is a random 128-bit id the app makes once and keeps in
 localStorage. Knowing it is what allows changing that device's settings.
 
 **Technology (open source):** Node.js (LTS) with
 [`web-push`](https://github.com/web-push-libs/web-push) (MIT) and
-`node:sqlite`, as one Docker image. Configured by environment variables:
-`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `ALLOWED_ORIGIN`,
-`POLL_SECONDS`. About 150–250 lines.
+`node:sqlite`, run as a plain systemd service (no Docker: the door has 1 GB
+of RAM). Configured by an environment file: `VAPID_PUBLIC_KEY`,
+`VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `LISTEN` (the door's NetBird address
+and a port), `POLL_SECONDS`. About 150–250 lines.
 
-**Secrets:** the VAPID private key exists only on the server, never in this
-public repository. The server code can live here under `server/`. The
-Pages workflow copies only the site files, so it is not published.
+**Secrets:** the VAPID private key exists only on the door (root-only
+environment file), never in this repository. The server code lives here
+under `server/`; the site deploy copies only the site files, so it is not
+published.
 
 ## Hosting
 
-**Chosen: a small [Hetzner Cloud](https://www.hetzner.com/cloud) VPS
-(Germany)**, the smallest shared-CPU type in a German or Finnish location,
-Debian or Ubuntu, a few euros a month. On it: Docker, and Caddy for HTTPS
-(Let's Encrypt). A firewall that allows only 22 (SSH, key login only), 80
-and 443.
+**Chosen (2026-12-19): the door sends, pan fronts the API.**
 
-The user creates the Hetzner account and the server (payment and sign-up
-are theirs), and adds an SSH key. Claude then sets the server up over SSH.
+```
+arter.dk ◀── poll ── door (CPX02, always on) ── Web Push ──▶ Apple ──▶ iPhone
+                       ▲ API on the NetBird address only
+                       │ NetBird
+iPhone ── https://find.shiffler.dk/push/… ──▶ door HAProxy (SNI passthrough) ──▶ pan: Caddy ─┘
+```
 
-Considered and not chosen: Scaleway (France; similar), a home device such as
-a Raspberry Pi (needs an always-on device and a public HTTPS address), a
-GitHub Actions schedule (US-owned, runs often late, stops after 60 days
-without commits), and ntfy (notifications land in the ntfy app, and on
-iPhone instant delivery goes through Google Firebase).
+- **The door** (Hetzner CPX02 "door", Helsinki, Ubuntu; already paid for)
+  runs the service around the clock. Checked 2026-12-19: about 690 of 927 MB
+  RAM free, 16 GB disk free, load about 0.2. It already runs HAProxy,
+  NetBird, vardr-knock and chrony; no Docker or Node yet. The service only
+  makes outgoing connections (arter.dk, Apple), and its API listens **only
+  on the door's NetBird address**, never on a public port.
+- **pan** is not used for sending, because it sleeps in its normal power
+  mode. Its Caddy (which serves Skolli once find.shiffler.dk has moved from
+  GitHub Pages to pan) gets one extra route: `find.shiffler.dk/push/*` →
+  `reverse_proxy` to the door's NetBird address. TLS stays where it is: no
+  new domain, no new certificate, no HAProxy change.
+- **Trade-off:** registering or changing favourites only reaches the door
+  while pan is awake. The app retries later; notifications keep coming from
+  the door with the last list it received.
+- **Prerequisite:** the move of find.shiffler.dk to pan must be finished
+  (SelfHosting notes: `skolli-hosting`).
+- The door is shared with the Vardr and connection-log work: install through
+  a script (`server/install.sh`) with a sandboxed systemd unit
+  (`DynamicUser`, `ProtectSystem=strict`, `StateDirectory`).
 
-Not on this laptop: the laptop's Nextcloud/Caddy setup is kept separate from
-this app, and the laptop sleeps.
-
-DNS: `push.shiffler.dk` at one.com (the user adds the record).
-`cloud.shiffler.dk` on deSEC is not touched.
+Considered and not chosen: a new Hetzner VPS (a few euros a month, not
+needed); everything on the door with its own `push.shiffler.dk` name and
+certificate (more on the door, which is kept thin); everything on pan (pan
+sleeps); a GitHub Actions schedule (US-owned, often late); ntfy
+(notifications land in the ntfy app, and on iPhone instant delivery goes
+through Google Firebase).
 
 ## Changes in the app
 
@@ -118,7 +136,7 @@ DNS: `push.shiffler.dk` at one.com (the user adds the record).
    standalone`); a normal Safari tab gets a hint to add the app first.
    - "Slå til": `Notification.requestPermission()` →
      `registration.pushManager.subscribe({ userVisibleOnly: true,
-     applicationServerKey })` → `PUT /devices/{id}`.
+     applicationServerKey })` → `PUT /push/devices/{id}`.
    - "Send test" and "Slå fra" (`DELETE`, then `subscription.unsubscribe()`).
 2. **Keep the server in sync:** after favourites change, send them again
    (debounced). On each start, check `pushManager.getSubscription()` and
@@ -146,13 +164,14 @@ DNS: `push.shiffler.dk` at one.com (the user adds the record).
 
 ## Build order
 
+0. Prerequisite: find.shiffler.dk served from pan (separate task).
 1. Server: poller + matcher + grouping + hourly limit + sender + API, in
    `server/`, tested locally against a desktop browser's push service.
-2. **User:** create the Hetzner Cloud server with an SSH key, and add the DNS
-   record for `push.shiffler.dk` at one.com.
-3. Set up the server over SSH: updates, firewall, Docker, Caddy, the service.
-   VAPID keys (`npx web-push generate-vapid-keys`) are made there and stay
-   there.
+2. On the door (with the user's OK): Node.js LTS, the service as a
+   sandboxed systemd unit bound to the NetBird address, state in
+   `/var/lib/skolli-push`. VAPID keys (`npx web-push generate-vapid-keys`)
+   are made there and stay there.
+3. On pan: the `find.shiffler.dk/push/*` route in Caddy to the door.
 4. App: Settings section, subscribe/unsubscribe, favourites sync, `?since=1`,
    `sw.js` handlers, badge. Test on the iPhone from the home-screen app.
 5. README and privacy text: what is stored, and how to turn it off and delete it.
