@@ -901,13 +901,12 @@ function openSettings() {
 $('#btn-settings').addEventListener('click', openSettings);
 
 const pushTest = new PushTest({
-  fieldset: $('#push-test'),
   status: $('#push-test-status'),
+  version: $('#push-test-version'),
   sub: $('#push-test-sub'),
   on: $('#push-test-on'),
   off: $('#push-test-off'),
   share: $('#push-test-share'),
-  logo: $('.brand'),
 }, toast);
 
 // Save on submit (the "Gem" button). Submit fires reliably and at once,

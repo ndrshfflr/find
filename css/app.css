@@ -76,13 +76,7 @@ a { color: var(--accent); }
 .topbar-row.sub { margin-top: 4px; min-height: 36px; flex-wrap: wrap; }
 .topbar-actions { display: flex; gap: 2px; }
 /* The fox-head logo at the left of the top bar, like Muninn's ravens; the view switch follows it. */
-.brand {
-  width: 36px; height: 36px; flex: none;
-  /* Five quick taps show the push test: no double-tap zoom, no image menu. */
-  touch-action: manipulation;
-  -webkit-user-select: none; user-select: none;
-  -webkit-touch-callout: none;
-}
+.brand { width: 36px; height: 36px; flex: none; }
 .brand + .segmented { margin-right: auto; }
 
 .segmented {

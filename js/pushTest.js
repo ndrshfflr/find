@@ -1,15 +1,11 @@
-// Push test (hidden until push is built for real, see
-// docs/push-notifications-plan.md). Tap the logo five times (or open
-// ?pushtest=1) to show Settings › "Push-beskeder (test)". It subscribes this
-// device with a test key and shows the subscription, so a notification can be
-// sent to it by hand. On iPhone this works only in the app added to the home
-// screen.
-import * as store from './storage.js';
+// Push test, until push is built for real (see docs/push-notifications-plan.md):
+// Settings › "Push-beskeder (test)" subscribes this device with a test key and
+// shows the subscription, so a notification can be sent to it by hand. On
+// iPhone this works only in the app added to the home screen.
 
 // Public half of the test key pair; the private half never leaves the sending
 // computer. The real server will have its own pair.
 const VAPID_PUBLIC_KEY = 'BAFBcNxTMQVi00rNKxWvo-JMFHZI4P_M565VTRDBU_sqtBnDEkYCy8kX12oOLU7aDa-xhr0wsJ8rqOZxNpngdbo';
-const FLAG = 'pushTest';
 
 const supported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const standalone = () => window.navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
@@ -26,26 +22,10 @@ function keyBytes(base64url) {
 }
 
 export class PushTest {
-  /** els: { fieldset, status, sub, on, off, share, logo }, toast(html) */
+  /** els: { status, version, sub, on, off, share }, toast(html) */
   constructor(els, toast) {
     this.els = els;
     this.toast = toast;
-    if (new URLSearchParams(window.location.search).has('pushtest')) store.save(FLAG, true);
-    els.fieldset.hidden = !store.load(FLAG, false);
-
-    // pointerup, not click: iOS turns quick taps into double-taps (zoom) and
-    // drops the click for every second one.
-    let taps = [];
-    els.logo.addEventListener('pointerup', () => {
-      const now = Date.now();
-      taps = [...taps.filter((t) => now - t < 3000), now];
-      if (taps.length < 5) return;
-      taps = [];
-      const on = !store.load(FLAG, false);
-      store.save(FLAG, on);
-      els.fieldset.hidden = !on;
-      toast(on ? 'Push-test vises nu under Indstillinger.' : 'Push-test skjult.');
-    });
     els.on.addEventListener('click', () => this.#subscribe());
     els.off.addEventListener('click', () => this.#unsubscribe());
     els.share.addEventListener('click', () => this.#share());
@@ -53,8 +33,10 @@ export class PushTest {
 
   /** Update the status line; call when Settings opens. */
   async render() {
-    if (this.els.fieldset.hidden) return;
-    const { status, sub, on, off, share } = this.els;
+    const { status, version, sub, on, off, share } = this.els;
+    // The service worker's cache is named after the deployed commit.
+    const shell = window.caches ? (await caches.keys().catch(() => [])).find((k) => k.startsWith('fund-shell-')) : null;
+    version.textContent = shell ? `Version ${shell.slice('fund-shell-'.length)}` : '';
     let text;
     let json = '';
     if (!supported()) {
