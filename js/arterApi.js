@@ -194,12 +194,13 @@ export async function fetchLiveRecords(take = LIVE_MAX_TAKE, opts) {
 const SEARCH_MAX_TAKE = 500; // the search endpoint accepts at least 500 per page
 
 /**
- * Finds from the last `days` days with the given red-list values, newest
- * first, via the website's search (GET /Records/search-record-list).
- * Its index lags the live feed by about a day. Returns
- * { finds, total } where total may exceed finds.length.
+ * Finds from the last `days` days with the given red-list values and/or of
+ * the given taxa (and their subspecies), newest first, via the website's
+ * search (GET /Records/search-record-list). Several values of one kind are
+ * combined with OR, the two kinds with AND. Its index lags the live feed by
+ * about a day. Returns { finds, total } where total may exceed finds.length.
  */
-export async function searchRecentRecords({ days = 7, redlistValues, take = SEARCH_MAX_TAKE } = {}, opts) {
+export async function searchRecentRecords({ days = 7, redlistValues = [], taxonIds = [], take = SEARCH_MAX_TAKE } = {}, opts) {
   const params = new URLSearchParams({
     resultMode: '3',
     includeDescendantTaxons: 'true',
@@ -214,6 +215,7 @@ export async function searchRecentRecords({ days = 7, redlistValues, take = SEAR
     take: String(Math.min(SEARCH_MAX_TAKE, take)),
   });
   redlistValues.forEach((v) => params.append('redListStatus', String(v)));
+  taxonIds.forEach((id) => params.append('taxaIds', String(id)));
   const data = await getJson(`${API_BASE}/Records/search-record-list?${params}`, opts);
   if (!data || !Array.isArray(data.items)) {
     throw new ArterApiError('Formatet på arter.dk’s søgning er ændret.', { kind: 'shape' });
@@ -243,6 +245,7 @@ export async function searchSpecies(query, opts) {
     .map((t) => {
       const group = num(t.speciesGroup) ?? 0;
       return {
+        taxonId: num(t.id),
         scientificName: text(t.scientificName),
         vernacularName: text(t.acceptedVernacularName),
         groupName: SPECIES_GROUPS[group] ?? null,
@@ -379,6 +382,7 @@ export function mapDetails(raw) {
   const quantity = num(raw.quantity);
   return {
     id: raw.id,
+    taxonId: num(raw.taxonId),
     vernacularName: text(raw.acceptedVernacularName),
     scientificName: text(raw.scientificName),
     taxonomicOrder: text(raw.taxonomicOrder),

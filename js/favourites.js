@@ -37,7 +37,7 @@ export class Favourites {
     return this.keys.has(k) || this.keys.has(k.split(' ').slice(0, 2).join(' '));
   }
 
-  /** species (or a find): { scientificName, vernacularName, groupName }.
+  /** species (or a find): { scientificName, vernacularName, groupName, taxonId }.
    * Returns true if it is a favourite afterwards. */
   toggle(species) {
     const k = speciesKey(species.scientificName);
@@ -52,6 +52,8 @@ export class Favourites {
         scientificName: species.scientificName.trim(),
         vernacularName: species.vernacularName ?? null,
         groupName: species.groupName ?? null,
+        // arter.dk's taxon id, used by the 7-day search; looked up later if unknown.
+        taxonId: species.taxonId ?? null,
         addedAt: new Date().toISOString(),
       });
     }
@@ -59,6 +61,14 @@ export class Favourites {
     const ok = store.save(KEY, this.species);
     this.onChange?.(ok);
     return !hit;
+  }
+
+  /** Store a looked-up taxon id. No onChange: what is shown does not change. */
+  setTaxonId(scientificName, taxonId) {
+    const s = this.species.find((x) => speciesKey(x.scientificName) === speciesKey(scientificName));
+    if (!s || taxonId == null) return;
+    s.taxonId = taxonId;
+    store.save(KEY, this.species);
   }
 
   #index() {

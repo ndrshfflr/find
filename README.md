@@ -36,10 +36,14 @@ shown with their name and licence.
   distance. Sort, filters, map layer and map position are remembered.
 - **7 days:** the "7 dage" chip switches from the live feed (about the last
   22 hours) to red-listed finds from the last 7 days, using arter.dk's search.
-  The red-list chips choose what is searched for (default RE–NT).
+  The red-list chips choose what is searched for (default RE–NT). All finds
+  of your favourite species from the last 7 days are included too, whatever
+  their red-list status.
 - **New red-listed finds near you:** while the app is open, a new red-listed
   find within a chosen distance (default 10 km, set in Settings) shows an
-  alert card, and its marker pulses.
+  alert card, and its marker pulses. A new find of a favourite species does
+  the same, anywhere in Denmark by default (Settings › Favoritarter ›
+  "Besked om nye fund": all of Denmark, a distance, or off).
 - **Saved finds:** "Gem" in the details sheet keeps a find (with its details)
   on the phone; the "Gemte" tab lists them, also offline.
 - **Favourite species:** tap "♥ Favoritart" in a find, or search arter.dk's
@@ -48,9 +52,8 @@ shown with their name and licence.
   on any cluster that holds one), a heart and a coloured edge in the list,
   and are drawn on top of other markers. The filters have a "Kun
   favoritarter" chip. Finds are matched on the scientific name, and a
-  favourite species also matches its subspecies. In "7 dage" mode only
-  red-listed finds are fetched, so favourites that are not red-listed show
-  only from the live feed. The list is stored only on the phone.
+  favourite species also matches its subspecies. The list is stored only on
+  the phone.
 - Works offline with the last fetched finds ("Offline – data fra kl. …").
   Refreshes every 2 minutes while the app is open, plus a refresh button and
   pull-to-refresh in the list. No polling in the background.
@@ -99,7 +102,12 @@ origin (`Access-Control-Allow-Origin: *`), so no backend is needed.
   search, used for "7 dage" (it is a GET with query parameters, not a POST).
   The app sends `periodFilterMode=1&days=7&periodFilterField=1` (last 7 days
   by observation date), `orderBy=1` (newest first), `take=500` and one
-  `redListStatus=` per category. Items have the same shape as the details
+  `redListStatus=` per category. A second search sends one `taxaIds=` per
+  favourite species instead (with `includeDescendantTaxons=true`, so
+  subspecies count). Several values of one parameter are OR'ed; different
+  parameters are AND'ed, hence two searches. (`taxonNames=` is ignored by
+  the server.) The taxon id comes from the species search or the details
+  endpoint's `taxonId`; favourites saved without one are looked up by name. Items have the same shape as the details
   endpoint and include `redlistStatus`. The search index lags the live feed
   by about a day, so the app merges both. It is fetched at most every 15
   minutes, or when you change the red-list chips or pull to refresh.

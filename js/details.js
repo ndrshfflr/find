@@ -38,7 +38,7 @@ export class DetailsView {
    *        getOrsKey(), getMode(), setMode(key), onDetails(find, details),
    *        onInAppRoute(find, mode), openSettings(), isSaved(id),
    *        toggleSaved(find, details), getStoredDetails(id),
-   *        isFavourite(find), toggleFavourite(find) }
+   *        isFavourite(find), toggleFavourite(find, details) }
    */
   constructor(ctx) {
     this.ctx = ctx;
@@ -358,7 +358,7 @@ export class DetailsView {
       el.outerHTML = this.#saveButtonHtml();
       this.ctx.toast(saved ? 'Gemt under Gemte' : 'Fjernet fra Gemte');
     } else if (act === 'fav') {
-      const fav = this.ctx.toggleFavourite(f);
+      const fav = this.ctx.toggleFavourite(f, this.details);
       this.refreshFavourite();
       this.ctx.toast(fav
         ? `${esc(f.displayName)} er nu en favoritart. Fund af den markeres med ♥.`

@@ -13,7 +13,9 @@ import { Sheet } from './sheet.js';
 import { DetailsView, Lightbox, badge } from './details.js';
 import { FindList } from './list.js';
 import { fetchRoute, modeByKey, MODES, DEFAULT_ORS_URL } from './route.js';
-import { NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM } from './alerts.js';
+import {
+  NewFindAlerts, ALERT_RADII, DEFAULT_ALERT_KM, FAV_ALERT_RADII, DEFAULT_FAV_ALERT_KM,
+} from './alerts.js';
 import { SavedFinds } from './saved.js';
 import { Favourites, speciesKey } from './favourites.js';
 
@@ -47,6 +49,7 @@ const settings = {
   orsUrl: store.load('orsUrl', ''),
   orthoKey: store.load('orthoKey', ''),
   alertKm: store.load('alertKm', DEFAULT_ALERT_KM), // null = off
+  favAlertKm: store.load('favAlertKm', DEFAULT_FAV_ALERT_KM), // 'all' = all of Denmark, null = off
 };
 
 const state = {
@@ -58,7 +61,12 @@ const state = {
   selected: null,
   route: null,
   // 7-day search: its index lags about a day, so it is combined with the live feed.
-  week: { finds: [], total: 0, fetchedAt: null, key: '', error: null, loading: false },
+  // One search for the red-list categories and one for the favourite species.
+  week: {
+    finds: [], total: 0, fetchedAt: null, key: '',
+    favFinds: [], favTotal: 0, favFetchedAt: null, favKey: '',
+    error: null, loading: false,
+  },
 };
 
 const savePref = (key) => store.save(key, prefs[key]);
@@ -158,6 +166,7 @@ const favourites = new Favourites((ok) => {
   details.refreshFavourite();
   if ($('#favourites').open) renderFavourites();
   update();
+  if (prefs.source === 'week') scheduleWeekSearch();
 });
 const isFav = (f) => favourites.matches(f);
 
@@ -178,7 +187,7 @@ const details = new DetailsView({
   toggleSaved: (f, d) => saved.toggle(f, d),
   getStoredDetails: (id) => saved.details(id),
   isFavourite: isFav,
-  toggleFavourite: (f) => favourites.toggle(f),
+  toggleFavourite: (f, d) => favourites.toggle({ ...f, taxonId: d?.taxonId }),
   onInAppRoute: (find, mode) => showInAppRoute(find, mode),
   openSettings: () => openSettings(),
 });
@@ -198,6 +207,7 @@ const alerts = new NewFindAlerts({
   el: $('#alert'),
   dist,
   getPosition: () => locator.position,
+  isFav,
   onOpen: (f) => selectFind(f, { fromList: true }),
   onChange: () => update(),
 });
@@ -290,7 +300,7 @@ async function refresh({ manual = false } = {}) {
     state.fromCache = false;
     state.error = null;
     saveCache();
-    alerts.check(state.finds, settings.alertKm);
+    alerts.check(state.finds, { redlistKm: settings.alertKm, favKm: settings.favAlertKm });
   } catch (err) {
     state.error = err;
     if (!state.finds.length) restoreCache();
@@ -309,42 +319,74 @@ function weekRedlistKeys() {
   return keys.filter((k) => k !== 'unknown');
 }
 
+/**
+ * arter.dk taxon ids of the favourite species. Species marked from a find
+ * before its details loaded have none yet: look those up by name once.
+ */
+async function favouriteTaxonIds(signal) {
+  for (const s of favourites.list().filter((x) => x.taxonId == null)) {
+    try {
+      const hit = (await searchSpecies(s.scientificName, { signal }))
+        .find((t) => speciesKey(t.scientificName) === speciesKey(s.scientificName));
+      if (hit) favourites.setTaxonId(s.scientificName, hit.taxonId);
+    } catch (err) {
+      if (err.name === 'AbortError') throw err;
+      // left without an id: tried again on the next search
+    }
+  }
+  return favourites.list().map((s) => s.taxonId).filter((id) => id != null);
+}
+
 let weekAbort = null;
 async function refreshWeek({ force = false } = {}) {
   const w = state.week;
-  const keys = weekRedlistKeys();
-  const key = keys.slice().sort().join(',');
-  const fresh = w.fetchedAt && Date.now() - w.fetchedAt.getTime() < WEEK_REFRESH_MS && w.key === key;
-  if ((fresh && !force) || !keys.length) {
-    if (!keys.length) { w.finds = []; w.total = 0; w.key = key; update(); }
-    return;
-  }
   weekAbort?.abort();
-  weekAbort = new AbortController();
-  w.loading = true;
-  update();
+  const abort = new AbortController();
+  weekAbort = abort;
+  const isFresh = (at, key, oldKey) => !force && at && Date.now() - at.getTime() < WEEK_REFRESH_MS && key === oldKey;
   try {
-    const r = await searchRecentRecords(
-      { days: WEEK_DAYS, redlistValues: keys.map((k) => redlistByKey(k).value) },
-      { signal: weekAbort.signal },
-    );
-    Object.assign(w, { finds: r.finds, total: r.total, fetchedAt: new Date(), key, error: null });
+    const keys = weekRedlistKeys();
+    const key = keys.slice().sort().join(',');
+    const ids = await favouriteTaxonIds(abort.signal);
+    const favKey = ids.slice().sort((a, b) => a - b).join(',');
+    const needRed = keys.length > 0 && !isFresh(w.fetchedAt, key, w.key);
+    const needFav = ids.length > 0 && !isFresh(w.favFetchedAt, favKey, w.favKey);
+    if (!keys.length) Object.assign(w, { finds: [], total: 0, key });
+    if (!ids.length) Object.assign(w, { favFinds: [], favTotal: 0, favKey });
+    if (!needRed && !needFav) {
+      update();
+      return;
+    }
+    w.loading = true;
+    update();
+    const [red, fav] = await Promise.all([
+      needRed && searchRecentRecords(
+        { days: WEEK_DAYS, redlistValues: keys.map((k) => redlistByKey(k).value) },
+        { signal: abort.signal },
+      ),
+      needFav && searchRecentRecords({ days: WEEK_DAYS, taxonIds: ids }, { signal: abort.signal }),
+    ]);
+    const now = new Date();
+    if (red) Object.assign(w, { finds: red.finds, total: red.total, fetchedAt: now, key });
+    if (fav) Object.assign(w, { favFinds: fav.finds, favTotal: fav.total, favFetchedAt: now, favKey });
+    w.error = null;
   } catch (err) {
     if (err.name === 'AbortError') return;
     w.error = err;
   } finally {
-    w.loading = false;
+    if (weekAbort === abort) w.loading = false;
   }
   update();
 }
 
-/** The finds currently in play: the live feed, or live + the 7-day search. */
+/** The finds currently in play: the live feed, or live + the 7-day searches
+ * (the searched red-list categories, plus every find of a favourite species). */
 function dataset() {
   if (prefs.source !== 'week') return state.finds;
   const keys = new Set(weekRedlistKeys());
-  const byId = new Map(state.week.finds.map((f) => [f.id, f]));
+  const byId = new Map([...state.week.finds, ...state.week.favFinds].map((f) => [f.id, f]));
   // Add the last day from the live feed (the search lags); the live copy wins.
-  state.finds.filter((f) => keys.has(f.redlist.key)).forEach((f) => byId.set(f.id, f));
+  state.finds.filter((f) => keys.has(f.redlist.key) || isFav(f)).forEach((f) => byId.set(f.id, f));
   return [...byId.values()];
 }
 
@@ -374,6 +416,8 @@ function renderBanner() {
       msg = `Søger i de sidste ${WEEK_DAYS} dage…`;
     } else if (w.total > w.finds.length) {
       msg = `Søgningen viser de ${w.finds.length} nyeste af ${w.total} fund. Vælg færre rødlistekategorier for at se dem alle.`;
+    } else if (w.favTotal > w.favFinds.length) {
+      msg = `Søgningen viser de ${w.favFinds.length} nyeste af ${w.favTotal} fund af dine favoritarter.`;
     }
   }
   el.textContent = msg;
@@ -397,8 +441,9 @@ function effectiveFilters() {
   const f = { ...prefs.filters };
   // The radius filter needs my position; without it, it is ignored.
   if (!locator.position) f.radiusKm = null;
-  // 7-day mode covers only the searched red-list categories.
-  if (prefs.source === 'week') f.redlist = weekRedlistKeys();
+  // In 7-day mode the red-list choice decides what is searched for, and
+  // dataset() holds just those categories plus the favourite species.
+  if (prefs.source === 'week') f.redlist = [];
   return f;
 }
 
@@ -523,7 +568,7 @@ function renderFilterPanel() {
   const all = dataset();
   $('#source-chips').innerHTML = SOURCES.map((x) => chip(`data-source="${x.key}"`, esc(x.label), prefs.source === x.key, 'radio')).join('');
   $('#source-hint').textContent = prefs.source === 'week'
-    ? `Søger i arter.dk efter fund fra de sidste ${WEEK_DAYS} dage i de valgte rødlistekategorier (ingen valgt = RE–NT).`
+    ? `Søger i arter.dk efter fund fra de sidste ${WEEK_DAYS} dage i de valgte rødlistekategorier (ingen valgt = RE–NT) og alle fund af dine favoritarter.`
     : 'Det seneste døgns fund (op til 250) fra arter.dk’s liveliste.';
   $('#sort-chips').innerHTML = SORTS.map((s) => chip(`data-sort="${s.key}"`, esc(s.label), prefs.sort === s.key, 'radio')).join('');
 
@@ -539,7 +584,7 @@ function renderFilterPanel() {
   $('#fav-only-chip').setAttribute('aria-pressed', String(f.favOnly));
   $('#fav-filter-hint').textContent = !favourites.count
     ? 'Du har ingen favoritarter endnu.'
-    : `${favourites.count === 1 ? '1 favoritart' : `${favourites.count} favoritarter`}, ${all.filter(isFav).length} fund af dem her.${prefs.source === 'week' ? ` I „Sidste ${WEEK_DAYS} dage“ er kun rødlistede fund med.` : ''}`;
+    : `${favourites.count === 1 ? '1 favoritart' : `${favourites.count} favoritarter`}, ${all.filter(isFav).length} fund af dem her.`;
 
   const groupCounts = new Map();
   all.forEach((x) => groupCounts.set(x.group, (groupCounts.get(x.group) ?? 0) + 1));
@@ -708,6 +753,9 @@ function openSettings() {
   $('#ortho-key').value = settings.orthoKey;
   $('#alert-km').innerHTML = ALERT_RADII.map((km) => `<option value="${km ?? ''}">${km == null ? 'Fra' : `${km} km`}</option>`).join('');
   $('#alert-km').value = settings.alertKm == null ? '' : String(settings.alertKm);
+  $('#fav-alert-km').innerHTML = FAV_ALERT_RADII
+    .map((km) => `<option value="${km ?? ''}">${km == null ? 'Fra' : km === 'all' ? 'Hele Danmark' : `Inden for ${km} km`}</option>`).join('');
+  $('#fav-alert-km').value = settings.favAlertKm == null ? '' : String(settings.favAlertKm);
   renderFavourites();
   $('#settings').showModal();
 }
@@ -722,8 +770,11 @@ $('#settings-form').addEventListener('submit', (e) => {
   settings.orsUrl = $('#ors-url').value.trim();
   settings.orthoKey = $('#ortho-key').value.trim();
   settings.alertKm = $('#alert-km').value === '' ? null : Number($('#alert-km').value);
+  const favKm = $('#fav-alert-km').value;
+  settings.favAlertKm = favKm === '' ? null : favKm === 'all' ? 'all' : Number(favKm);
   ['orsKey', 'orsUrl', 'orthoKey'].forEach((k) => (settings[k] ? store.save(k, settings[k]) : store.remove(k)));
   store.save('alertKm', settings.alertKm);
+  store.save('favAlertKm', settings.favAlertKm);
   if (settings.orthoKey !== orthoBefore) map.setOrthoKey(settings.orthoKey);
   details.refreshPosition();
   toast('Indstillinger gemt');
